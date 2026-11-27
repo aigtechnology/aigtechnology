@@ -1141,8 +1141,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand-blue); box
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
-.account-profile-card__actions { margin-top: 14px; }
-.account-profile-card__actions .button { width: 100%; min-height: 40px; }
+.account-profile-card__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.account-profile-card__actions .button { flex: 1 1 130px; min-height: 40px; }
+.account-empty-state p { margin: 0 0 12px; color: var(--text-secondary); }
+.account-empty-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
 .account-stats-grid {
   display: grid;

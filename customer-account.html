@@ -6,7 +6,7 @@
   <title>My Account | AIG Technology</title>
   <meta name="description" content="View your AIG Technology customer profile, online orders, store invoices, tracking updates, and service booking history.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/site.css?v=20261127-mobile-ui">
+  <link rel="stylesheet" href="assets/css/site.css?v=20261127-mobile-ui-2">
 </head>
 <body class="customer-auth-page customer-account-page">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -55,7 +55,7 @@
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>
               </div>
               <div class="account-profile-card__info">
-                <span class="account-verified-pill">Verified Customer</span>
+                <span id="customer-verified-pill" class="account-verified-pill">Account Active</span>
                 <h1 id="customer-phone-display">Loading profile…</h1>
                 <p id="customer-mobile-line" class="account-profile-card__meta">Registered mobile: Checking…</p>
                 <p id="customer-email-line" class="account-profile-card__meta"></p>
@@ -63,7 +63,8 @@
               </div>
             </div>
             <div class="account-profile-card__actions">
-              <a class="button button-secondary button-small" href="customer-login.html?verify=new">Verify another purchase</a>
+              <a id="profile-purchase-now-btn" class="button button-small" href="products.html" hidden>Purchase Now</a>
+              <a class="button button-secondary button-small" href="customer-login.html?verify=new">Verify a purchase</a>
             </div>
           </section>
 
@@ -223,10 +224,10 @@
               <div>
                 <p class="eyebrow">Technical Support</p>
                 <h2>Service &amp; Repair Booking</h2>
-                <p>Book computer diagnostics, repairs, or hardware upgrades for your verified purchases.</p>
+                <p id="services-panel-subtitle">Book computer diagnostics, repairs, or hardware upgrades for your verified purchases.</p>
               </div>
             </div>
-            <div class="account-service-actions">
+            <div id="services-panel-actions" class="account-service-actions">
               <a class="button button-small" href="services.html#service-enquiry">Book Repair / Diagnostics</a>
               <a class="button button-secondary button-small" href="services.html?category=Hardware%20Upgrade#service-enquiry">Request Hardware Upgrade</a>
             </div>
@@ -291,6 +292,6 @@
     </div>
   </footer>
 
-  <script type="module" src="assets/js/customer-account.js?v=20261127-mobile-ui"></script>
+  <script type="module" src="assets/js/customer-account.js?v=20261127-mobile-ui-2"></script>
 </body>
 </html>

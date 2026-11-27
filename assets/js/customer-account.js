@@ -12,6 +12,10 @@ const LOGIN_PAGE = "customer-login.html";
 const profileName = document.querySelector("#customer-phone-display");
 const profileMobile = document.querySelector("#customer-mobile-line");
 const profileEmail = document.querySelector("#customer-email-line");
+const profilePill = document.querySelector("#customer-verified-pill");
+const profilePurchaseNowBtn = document.querySelector("#profile-purchase-now-btn");
+const servicesSubtitle = document.querySelector("#services-panel-subtitle");
+const servicesActions = document.querySelector("#services-panel-actions");
 const avatarEl = document.querySelector("#customer-avatar");
 const purchaseStatus = document.querySelector("#purchase-status");
 const purchaseSource = document.querySelector("#purchase-source");
@@ -69,7 +73,7 @@ function formatDate(value) {
 
 function displayEmail(email) {
   const clean = String(email || "").trim();
-  if (!clean || clean.endsWith("@guest.aigtechnology.local")) return "Email not linked yet";
+  if (!clean || /@(guest|google)\.aigtechnology\.local$/i.test(clean)) return "Email not linked yet";
   return clean;
 }
 
@@ -337,12 +341,17 @@ function renderFilteredPurchases() {
 
   if (!cards.length) {
     const empty = document.createElement("li");
-    empty.className = "empty-state";
-    empty.textContent = currentFilter === "online"
-      ? "No online orders are linked to this account yet."
+    empty.className = "empty-state account-empty-state";
+    const msg = currentFilter === "online"
+      ? "You don't have any online orders yet."
       : currentFilter === "store"
         ? "No store invoices are linked to this account yet."
-        : "No purchases are linked to this account yet.";
+        : "You haven't made a purchase from AIG Technology yet.";
+    empty.innerHTML = `<p>${msg}</p>
+      <div class="account-empty-cta">
+        <a class="button button-small" href="products.html">Purchase Now</a>
+        <a class="button button-secondary button-small" href="customer-login.html?verify=new">Verify Existing Bill</a>
+      </div>`;
     purchaseList.replaceChildren(empty);
   } else {
     purchaseList.replaceChildren(...cards);
@@ -399,13 +408,30 @@ function renderLinkedOrders(account) {
   const offline = Array.isArray(account.offline_purchases) ? account.offline_purchases : [];
   const totalCount = orders.length + offline.length;
 
-  const fullName = account.customer?.full_name || "Verified customer";
+  const fullName = account.customer?.full_name || "AIG Customer";
   const mobile = account.customer?.phone || account.verified_mobile || "";
   const email = displayEmail(account.customer?.email);
 
   if (profileName) profileName.textContent = fullName;
-  if (profileMobile) profileMobile.textContent = mobile ? `Mobile: +91 ${mobile.replace(/^\+?91/, "")}` : "Mobile verified";
+  if (profileMobile) profileMobile.textContent = mobile ? `Mobile: +91 ${mobile.replace(/^\+?91/, "")}` : "Mobile: Add at checkout or verify a bill";
   if (profileEmail) profileEmail.textContent = email;
+  if (profilePill) {
+    profilePill.textContent = totalCount > 0 ? "Verified Customer" : "Account Active";
+  }
+  if (profilePurchaseNowBtn) {
+    profilePurchaseNowBtn.hidden = totalCount > 0;
+  }
+  if (servicesSubtitle && servicesActions) {
+    if (totalCount === 0) {
+      servicesSubtitle.textContent = "Warranty-linked service and repair booking unlocks automatically after your first AIG Technology purchase.";
+      servicesActions.innerHTML = `<a class="button button-small" href="products.html">Purchase Now</a>
+        <a class="button button-secondary button-small" href="customer-login.html?verify=new">Verify Existing Bill</a>`;
+    } else {
+      servicesSubtitle.textContent = "Book computer diagnostics, repairs, or hardware upgrades for your verified purchases.";
+      servicesActions.innerHTML = `<a class="button button-small" href="services.html#service-enquiry">Book Repair / Diagnostics</a>
+        <a class="button button-secondary button-small" href="services.html?category=Hardware%20Upgrade#service-enquiry">Request Hardware Upgrade</a>`;
+    }
+  }
   if (avatarEl) {
     const initials = getInitials(fullName);
     if (initials) avatarEl.textContent = initials;
@@ -416,10 +442,12 @@ function renderLinkedOrders(account) {
   if (statTotal) statTotal.textContent = String(totalCount);
 
   if (purchaseStatus) {
-    purchaseStatus.textContent = `${totalCount} purchase record${totalCount === 1 ? "" : "s"} linked to this account.`;
+    purchaseStatus.textContent = totalCount > 0
+      ? `${totalCount} purchase record${totalCount === 1 ? "" : "s"} linked to this account.`
+      : "No purchases linked yet. Explore desktops, CPUs, and accessories to place your first order.";
   }
   if (purchaseSource) {
-    purchaseSource.textContent = [`Registered mobile: ${mobile}`, email].filter(Boolean).join(" · ");
+    purchaseSource.textContent = [mobile ? `Registered mobile: ${mobile}` : "", email].filter(Boolean).join(" · ");
   }
 
   renderFilteredPurchases();

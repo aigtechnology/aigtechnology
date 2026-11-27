@@ -872,12 +872,15 @@ async function initProductDetails() {
 async function resolveVerifiedPurchasesForService() {
   const cached = readVerifiedPurchase();
   if (cached?.verified) {
-    return Array.isArray(cached.purchases) && cached.purchases.length ? cached.purchases : [cached];
+    return {
+      authenticated: true,
+      purchases: Array.isArray(cached.purchases) && cached.purchases.length ? cached.purchases : [cached]
+    };
   }
-  if (!API_BASE_URL) return [];
+  if (!API_BASE_URL) return { authenticated: false, purchases: [] };
   try {
     const res = await fetch(`${API_BASE_URL}/customer/account`, { credentials: "include" });
-    if (!res.ok) return [];
+    if (!res.ok) return { authenticated: false, purchases: [] };
     const account = await res.json();
     const mobile = String(account.customer?.phone || account.verified_mobile || "").replace(/\D/g, "").slice(-10);
     const list = [];
@@ -903,9 +906,9 @@ async function resolveVerifiedPurchasesForService() {
         products: rec.products || []
       });
     });
-    return list;
+    return { authenticated: true, purchases: list };
   } catch {
-    return [];
+    return { authenticated: false, purchases: [] };
   }
 }
 
@@ -916,18 +919,29 @@ async function initServiceEnquiry() {
   if (requestedCategory && form.elements.serviceCategory) {
     form.elements.serviceCategory.value = requestedCategory;
   }
-  const verifiedPurchases = await resolveVerifiedPurchasesForService();
+  const { authenticated, purchases: verifiedPurchases } = await resolveVerifiedPurchasesForService();
   if (!verifiedPurchases.length) {
     form.hidden = true;
     const prompt = document.createElement("div");
     prompt.className = "service-login-gate panel";
-    prompt.innerHTML = `<p class="eyebrow">Customer verification required</p>
-      <h3>Verify your purchase to book a service</h3>
-      <p>Warranty-linked repairs, diagnostics, and hardware upgrades require a verified website order or store invoice.</p>
-      <div class="product-actions" style="margin-top:16px">
-        <a class="button" href="customer-login.html?return=${encodeURIComponent("services.html#service-enquiry")}">Verify Purchase / Sign In</a>
-        <a class="button button-secondary" href="contact.html">General Contact Enquiry</a>
-      </div>`;
+    const verifyHref = authenticated
+      ? `customer-login.html?verify=new&return=${encodeURIComponent("services.html#service-enquiry")}`
+      : `customer-login.html?return=${encodeURIComponent("services.html#service-enquiry")}`;
+    prompt.innerHTML = authenticated
+      ? `<p class="eyebrow">No purchases linked yet</p>
+        <h3>Purchase a product to unlock warranty service</h3>
+        <p>Service &amp; repair bookings require a product purchased from AIG Technology. Haven't placed an order yet, or want to link an existing bill?</p>
+        <div class="product-actions" style="margin-top:16px">
+          <a class="button" href="products.html">Purchase Now</a>
+          <a class="button button-secondary" href="${verifyHref}">Verify Existing Bill</a>
+        </div>`
+      : `<p class="eyebrow">Customer verification required</p>
+        <h3>Verify your purchase or shop with AIG Technology</h3>
+        <p>Warranty-linked repairs, diagnostics, and hardware upgrades require an AIG Technology purchase. Already bought from us, or shopping for a new system?</p>
+        <div class="product-actions" style="margin-top:16px">
+          <a class="button" href="products.html">Purchase Now</a>
+          <a class="button button-secondary" href="${verifyHref}">Verify Purchase / Sign In</a>
+        </div>`;
     form.before(prompt);
     return;
   }

@@ -16,10 +16,14 @@ function cartLines(cart, pricedItems = []) {
   const prices = new Map(pricedItems.map(item => [JSON.stringify({ sku: item.sku, configuration: item.configuration || {} }), item]));
   return cart.map(item => {
     const price = prices.get(JSON.stringify({ sku: item.sku, configuration: item.configuration || {} })) || prices.get(JSON.stringify({ sku: item.sku, configuration: {} }));
+    const gstLine = price
+      ? `<p>Base: ${money(price.unit_base_price ?? price.base_unit_price)} · GST (${escapeHtml(String(Number(price.gst_rate ?? 0)))}%): ${money(price.unit_gst_amount ?? 0)} · <strong>${money(price.unit_price)} each</strong></p>
+         <p>Taxable: ${money(price.taxable_value ?? price.subtotal)} · GST: ${money(price.gst_amount ?? 0)} · <strong>Subtotal: ${money(price.subtotal)}</strong></p>`
+      : `<p>Price and availability will be checked at checkout.</p>`;
     return `<article class="cart-line">
       ${item.image ? `<img src="${escapeHtml(item.image)}" alt="" loading="lazy">` : `<span class="product-placeholder" aria-hidden="true">Image unavailable</span>`}
       <div class="cart-line__details"><h3>${escapeHtml(price?.name || item.name || item.sku)}</h3><p>SKU: ${escapeHtml(item.sku)}</p>${price?.upgrade_breakdown?.length ? `<p class="cart-line__configuration">Upgrades: ${price.upgrade_breakdown.map(option => `${escapeHtml(option.label)} (+${money(option.amount)})`).join(", ")}</p>` : ""}
-        ${price ? `<p>${money(price.unit_price)} each · Subtotal ${money(price.subtotal)}</p>` : `<p>Price and availability will be checked at checkout.</p>`}
+        ${gstLine}
       </div>
       <label class="cart-quantity">Quantity
         <input type="number" min="1" max="10" value="${item.quantity}" data-cart-quantity="${escapeHtml(cartItemKey(item))}" aria-label="Quantity for ${escapeHtml(price?.name || item.name || item.sku)}">
@@ -29,20 +33,55 @@ function cartLines(cart, pricedItems = []) {
   }).join("");
 }
 
-function renderSummary(target, result) {
-  target.innerHTML = `<div class="price-breakdown">
-    <div><span>Subtotal</span><strong>${money(result.subtotal)}</strong></div>
-    <div><span>Packaging &amp; delivery</span><strong>${money(result.delivery_charge)}</strong></div>
-    <div><span>Discount</span><strong>−${money(result.discount)}</strong></div>
-    <div class="price-breakdown__total"><span>Total payable</span><strong>${money(result.total)}</strong></div>
+function gstSummaryRows(result) {
+  const breakdown = Array.isArray(result.gst_breakdown) ? result.gst_breakdown : [];
+  const rows = [];
+  if (breakdown.length > 1) {
+    rows.push(`<div><span>Total GST</span><strong>${money(result.gst_amount ?? 0)}</strong></div>`);
+    for (const entry of breakdown) {
+      rows.push(`<div class="price-breakdown__sub"><span>GST (${escapeHtml(String(Number(entry.gst_rate)))}%)</span><span>${money(entry.gst_amount)}</span></div>`);
+    }
+  } else {
+    const rate = breakdown.length === 1 ? Number(breakdown[0].gst_rate) : 0;
+    rows.push(`<div><span>GST (${escapeHtml(String(rate))}%)</span><strong>${money(result.gst_amount ?? 0)}</strong></div>`);
+  }
+  if (Number(result.gst_amount ?? 0) > 0) {
+    if (result.tax_regime === "CGST_SGST") {
+      rows.push(`<div class="price-breakdown__sub"><span>CGST (${escapeHtml(result.place_of_supply_state || "Intra-state")})</span><span>${money(result.cgst_amount ?? 0)}</span></div>`);
+      rows.push(`<div class="price-breakdown__sub"><span>SGST (${escapeHtml(result.place_of_supply_state || "Intra-state")})</span><span>${money(result.sgst_amount ?? 0)}</span></div>`);
+    } else if (result.tax_regime === "IGST") {
+      rows.push(`<div class="price-breakdown__sub"><span>IGST (${escapeHtml(result.place_of_supply_state || "Inter-state")})</span><span>${money(result.igst_amount ?? 0)}</span></div>`);
+    }
+  }
+  return rows.join("");
+}
+
+function renderSummary(target, result, { includeItems = false } = {}) {
+  const itemsHtml = includeItems && Array.isArray(result.items)
+    ? `<ul class="checkout-items">${result.items.map(item => `<li>${escapeHtml(item.name)} × ${item.quantity} — ${money(item.subtotal)} <small>(Base ${money(item.taxable_value ?? item.subtotal)} + GST ${escapeHtml(String(Number(item.gst_rate ?? 0)))}%)</small></li>`).join("")}</ul>`
+    : "";
+  const shippingText = result.delivery_verified ? money(result.delivery_charge) : "As applicable";
+  const grandTotalText = result.delivery_verified ? money(result.total) : `${money(result.subtotal)} + shipping`;
+  target.innerHTML = `${itemsHtml}<div class="price-breakdown">
+    <div><span>Product Base Price</span><strong>${money(result.base_subtotal ?? result.subtotal)}</strong></div>
+    ${gstSummaryRows(result)}
+    <div><span>Subtotal Including GST</span><strong>${money(result.subtotal)}</strong></div>
+    <div><span>Shipping Charges</span><strong>${shippingText}</strong></div>
+    ${Number(result.discount ?? 0) > 0 ? `<div><span>Discount</span><strong>−${money(result.discount)}</strong></div>` : ""}
+    <div class="price-breakdown__total"><span>Grand Total</span><strong>${grandTotalText}</strong></div>
   </div>${result.delivery_message ? `<p class="form-status" role="status">${escapeHtml(result.delivery_message)}</p>` : ""}`;
 }
 
-async function validateCart(cart, postalCode = "") {
+async function validateCart(cart, postalCode = "", state = "", billingState = "") {
   if (!cart.length) throw new Error("Your cart is empty.");
   return backendRequest("/checkout/validate", {
     method: "POST",
-    body: JSON.stringify({ items: cart.map(({ sku, quantity, configuration }) => ({ sku, quantity, configuration: configuration || {} })), ...(postalCode ? { postal_code: postalCode } : {}) })
+    body: JSON.stringify({
+      items: cart.map(({ sku, quantity, configuration }) => ({ sku, quantity, configuration: configuration || {} })),
+      ...(postalCode ? { postal_code: postalCode } : {}),
+      ...(state ? { state } : {}),
+      ...(billingState ? { billing_state: billingState } : {})
+    })
   });
 }
 
@@ -309,8 +348,20 @@ async function initCheckoutPage() {
   stateField.readOnly = true;
   const billingDetails = document.querySelector(".billing-details");
   const billingFields = [...form.querySelectorAll("[name^='billing_']")];
+  const currentBillingState = () => (billingDetails.open ? (form.elements.billing_state?.value || "").trim() : "");
+  const refreshSummaryWithLocation = async () => {
+    const postalCode = postalField.value.trim();
+    const validPin = /^[1-9][0-9]{5}$/.test(postalCode) ? postalCode : "";
+    const validated = await validateCart(cart, validPin, stateField.value.trim(), currentBillingState());
+    renderSummary(summary, validated, { includeItems: true });
+    return validated;
+  };
   billingDetails.addEventListener("toggle", () => {
     billingFields.forEach(field => { field.required = billingDetails.open && field.name !== "billing_line2"; });
+    if (cart) refreshSummaryWithLocation().catch(() => {});
+  });
+  form.elements.billing_state?.addEventListener("change", () => {
+    if (cart && billingDetails.open) refreshSummaryWithLocation().catch(() => {});
   });
   let cart;
   let deliveryVerification = null;
@@ -337,8 +388,7 @@ async function initCheckoutPage() {
       stateField.value = result.state || "";
       deliveryStatus.textContent = result.message || `Delivery charge: ${money(result.delivery_charge)}`;
       deliveryStatus.dataset.state = "success";
-      const validated = await validateCart(cart, postalCode);
-      renderSummary(summary, validated);
+      const validated = await refreshSummaryWithLocation();
       deliveryStatus.textContent = validated.delivery_message || deliveryStatus.textContent;
     } catch (error) {
       setDeliveryError(error.message || "We could not verify this PIN code.");
@@ -357,8 +407,7 @@ async function initCheckoutPage() {
   try {
     cart = readCart();
     const result = await validateCart(cart);
-    renderSummary(summary, result);
-    summary.insertAdjacentHTML("afterbegin", `<ul class="checkout-items">${result.items.map(item => `<li>${escapeHtml(item.name)} × ${item.quantity}</li>`).join("")}</ul>`);
+    renderSummary(summary, result, { includeItems: true });
   } catch (error) {
     summary.innerHTML = `<p class="notice notice-warning">${escapeHtml(error.message)} <a href="cart.html">Review your cart</a>.</p>`;
     form.querySelector("#place-order").disabled = true;
@@ -377,8 +426,7 @@ async function initCheckoutPage() {
     button.disabled = true;
     status.textContent = "Rechecking price and stock before creating your order…";
     try {
-      const validated = await validateCart(cart, postalCode);
-      renderSummary(summary, validated);
+      const validated = await refreshSummaryWithLocation();
       const billing = billingDetails.open ? {
         line1: form.elements.billing_line1.value.trim(),
         line2: form.elements.billing_line2.value.trim(),
@@ -386,6 +434,7 @@ async function initCheckoutPage() {
         state: form.elements.billing_state.value.trim(),
         postal_code: form.elements.billing_postal_code.value.trim()
       } : null;
+      const customerGstin = (form.elements.customer_gstin?.value || "").trim().toUpperCase() || null;
       const customer = {
         full_name: form.elements.full_name.value.trim(),
         phone: form.elements.phone.value.trim(),
@@ -403,6 +452,7 @@ async function initCheckoutPage() {
           customer,
           address: addressFrom(form),
           billing_address: billing,
+          customer_gstin: customerGstin,
           items: cart.map(({ sku, quantity, configuration }) => ({ sku, quantity, configuration: configuration || {} })),
           terms_accepted: form.elements.terms_accepted.checked
         })
@@ -446,20 +496,72 @@ async function initConfirmationPage() {
     const payment = order.payment_reference || "Not available";
     const confirmedPayment = order.payment_status === "Captured" && order.status !== "Cancelled";
     const refundDetails = Array.isArray(order.refunds) ? order.refunds.map(refund => `${refund.status}: ${money(refund.amount)}`).join(", ") : "";
-    target.innerHTML = `<section class="panel order-confirmation">
-      <p class="eyebrow">${order.payment_status === "Captured" ? "Payment confirmed" : "Order status"}</p>
-      <h2>Order ${escapeHtml(order.order_id)}</h2>
-      <p><strong>Payment:</strong> ${escapeHtml(order.payment_status)} · <strong>Fulfilment:</strong> ${escapeHtml(order.status)}</p>
-      <p><strong>Payment reference:</strong> ${escapeHtml(payment)}</p>
+    const isIntraState = order.tax_regime === "CGST_SGST";
+    const billingAddr = order.billing_address || order.shipping_address || {};
+    const taxRowHtml = isIntraState
+      ? `<div><span>CGST</span><strong>${money(order.cgst_amount ?? 0)}</strong></div><div><span>SGST</span><strong>${money(order.sgst_amount ?? 0)}</strong></div>`
+      : `<div><span>IGST</span><strong>${money(order.igst_amount ?? 0)}</strong></div>`;
+    target.innerHTML = `<section class="panel order-confirmation tax-invoice">
+      <div class="tax-invoice__header">
+        <div>
+          <p class="eyebrow">${order.payment_status === "Captured" ? "Tax Invoice · Payment confirmed" : "Order &amp; Tax Summary"}</p>
+          <h2>${escapeHtml(order.invoice_number || order.order_id)}</h2>
+          <p class="muted">Order ID: ${escapeHtml(order.order_id)} · Date: ${escapeHtml(order.order_date ? new Date(order.order_date).toLocaleString("en-IN") : "—")}</p>
+        </div>
+        <button class="button button-secondary button-small no-print" type="button" id="print-tax-invoice">Print Tax Invoice</button>
+      </div>
+      <p><strong>Payment:</strong> ${escapeHtml(order.payment_status)} · <strong>Fulfilment:</strong> ${escapeHtml(order.status)} · <strong>Reference:</strong> ${escapeHtml(payment)}</p>
       ${confirmedPayment ? `<p><strong>Total paid:</strong> ${money(order.total_amount)}</p>` : order.payment_status === "Refunded" || order.payment_status === "Partially Refunded" ? `<p><strong>Refund status:</strong> ${escapeHtml(refundDetails || order.payment_status)}</p>` : order.payment_status === "Captured" && order.status === "Cancelled" ? `<p>Payment was captured, but this order was cancelled and is not confirmed. Refund status: ${escapeHtml(refundDetails || "being checked")}.</p>` : `<p>Payment is not confirmed. The order total is ${money(order.total_amount)}; do not treat it as paid.</p>`}
-      <h3>Products</h3><ul>${order.items.map(item => `<li>${escapeHtml(item.name)} (SKU ${escapeHtml(item.sku)})${item.product_order_reference ? ` — Ref ${escapeHtml(item.product_order_reference)}` : ""} × ${item.quantity} — ${money(item.subtotal)}</li>`).join("")}</ul>
+      <div class="tax-invoice__parties">
+        <div>
+          <h3>Seller</h3>
+          <p><strong>${escapeHtml(order.seller_name || "AIG TECHNOLOGY")}</strong><br>${escapeHtml(order.seller_address || "")}<br>State: ${escapeHtml(order.seller_state || "Gujarat")}${order.seller_gstin ? `<br><strong>GSTIN:</strong> ${escapeHtml(order.seller_gstin)}` : ""}</p>
+        </div>
+        <div>
+          <h3>Bill To / Place of Supply</h3>
+          <p><strong>${escapeHtml(order.customer || "")}</strong>${order.customer_gstin ? `<br><strong>Customer GSTIN:</strong> ${escapeHtml(order.customer_gstin)}` : ""}<br>${escapeHtml(billingAddr.line1 || "")}${billingAddr.line2 ? `<br>${escapeHtml(billingAddr.line2)}` : ""}<br>${escapeHtml(billingAddr.city || "")}, ${escapeHtml(billingAddr.state || "")} ${escapeHtml(billingAddr.postal_code || "")}<br><strong>Place of supply:</strong> ${escapeHtml(order.place_of_supply_state || billingAddr.state || "—")} (${isIntraState ? "Intra-state: CGST + SGST" : "Inter-state: IGST"})</p>
+        </div>
+      </div>
+      <h3>Tax Breakdown by Product</h3>
+      <div class="table-wrap">
+        <table class="invoice-table">
+          <thead>
+            <tr>
+              <th>Product / SKU</th>
+              <th>Qty</th>
+              <th>Base Price</th>
+              <th>Taxable Value</th>
+              <th>GST</th>
+              <th>Final Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${order.items.map(item => `<tr>
+              <td><strong>${escapeHtml(item.name)}</strong><br><small>SKU: ${escapeHtml(item.sku)}${item.hsn_code ? ` · HSN: ${escapeHtml(item.hsn_code)}` : ""}${item.product_order_reference ? ` · Ref: ${escapeHtml(item.product_order_reference)}` : ""}</small></td>
+              <td>${escapeHtml(item.quantity)}</td>
+              <td>${money(item.base_price ?? item.base_unit_price ?? item.unit_price)}</td>
+              <td>${money(item.taxable_value ?? item.subtotal)}</td>
+              <td>${escapeHtml(String(Number(item.gst_rate ?? 0)))}% (${money(item.gst_amount ?? 0)})<br><small>${isIntraState ? `CGST ${money(item.cgst_amount ?? 0)} + SGST ${money(item.sgst_amount ?? 0)}` : `IGST ${money(item.igst_amount ?? 0)}`}</small></td>
+              <td><strong>${money(item.subtotal)}</strong></td>
+            </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="price-breakdown tax-invoice__totals">
+        <div><span>Product Base Price (Taxable Value)</span><strong>${money(order.base_subtotal ?? order.subtotal)}</strong></div>
+        <div><span>Total GST</span><strong>${money(order.gst_amount ?? 0)}</strong></div>
+        ${Number(order.gst_amount ?? 0) > 0 ? taxRowHtml : ""}
+        <div><span>Subtotal Including GST</span><strong>${money(order.subtotal)}</strong></div>
+        <div><span>Shipping Charges</span><strong>${money(order.delivery_charge ?? 0)}</strong></div>
+        <div class="price-breakdown__total"><span>Grand Total</span><strong>${money(order.total_amount)}</strong></div>
+      </div>
       <h3>Delivery address</h3><address>${escapeHtml(order.shipping_address.line1)}${order.shipping_address.line2 ? `<br>${escapeHtml(order.shipping_address.line2)}` : ""}<br>${escapeHtml(order.shipping_address.city)}, ${escapeHtml(order.shipping_address.state)} ${escapeHtml(order.shipping_address.postal_code)}</address>
-      <p><strong>Order date:</strong> ${escapeHtml(order.order_date ? new Date(order.order_date).toLocaleString() : "—")}</p>
       <p><strong>Expected dispatch date:</strong> ${escapeHtml(order.dispatch_date || "To be confirmed")}</p>
       ${order.tracking_number ? `<p><strong>Tracking ID:</strong> ${escapeHtml(order.tracking_number)}${order.carrier ? ` · <strong>Carrier:</strong> ${escapeHtml(order.carrier)}` : ""}</p>` : ""}
       ${Array.isArray(order.status_history) && order.status_history.length ? `<h3>Status history</h3><ul>${order.status_history.map(item => `<li>${escapeHtml(item.new_status)} — ${escapeHtml(item.created_at ? new Date(item.created_at).toLocaleString() : "")}</li>`).join("")}</ul>` : ""}
-      ${order.whatsapp_fallback_url ? `<p><a class="button button-whatsapp" href="${escapeHtml(order.whatsapp_fallback_url)}" target="_blank" rel="noopener noreferrer">Contact AIG on WhatsApp</a></p>` : ""}
+      ${order.whatsapp_fallback_url ? `<p class="no-print"><a class="button button-whatsapp" href="${escapeHtml(order.whatsapp_fallback_url)}" target="_blank" rel="noopener noreferrer">Contact AIG on WhatsApp</a></p>` : ""}
     </section>`;
+    byId("print-tax-invoice")?.addEventListener("click", () => window.print());
   } catch (error) {
     target.innerHTML = `<div class="empty-state" role="alert">${escapeHtml(error.message)}</div>`;
   }

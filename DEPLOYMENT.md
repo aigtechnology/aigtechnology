@@ -19,9 +19,9 @@ GitHub Pages remains static and cannot host the FastAPI service. Deploy `backend
 5. In Firebase Admin → Products, download the mapping report/template, approve SKUs and enter verified numeric inventory, run the read-only dry run, review all rows, then explicitly confirm the import. Retain the generated audit log. No stock is inferred from availability text.
 6. Configure backend CORS with only exact HTTPS storefront/admin origins. Confirm that checkout totals match PostgreSQL prices, inventory reservation/release behaves correctly, failed payments remain unpaid, signed webhooks are accepted once, and website orders appear in backend Admin → Orders.
 7. Configure the private Redis rate-limit store and monitoring before running multiple API workers. Production startup requires PostgreSQL, the expected Alembic revision, Redis storage, a strong session secret, HTTPS origins, and non-mock payment configuration.
-8. For Windows API hosting, backup and rehearse migrations first, run Uvicorn as a service bound to `127.0.0.1`, and place it behind an HTTPS reverse proxy. Keep PostgreSQL, Redis, and the API's private port off the public internet. See `PRE_DEPLOYMENT_REPORT.md` for the detailed checklist.
+8. For Windows API hosting, back up and rehearse migrations first, run Uvicorn as a service bound to `127.0.0.1`, and place it behind an HTTPS reverse proxy. Keep PostgreSQL, Redis, and the API's private port off the public internet.
 
-For the prepared laptop-to-Xeon transfer package, file exclusions, host preflight, service account, verified backup restore, and rollback sequence, see [XEON_DEPLOYMENT_GUIDE.md](./XEON_DEPLOYMENT_GUIDE.md) and [TRANSFER_MANIFEST.md](./TRANSFER_MANIFEST.md). These instructions do not authorize deployment or change existing public website/DNS records.
+Keep machine-specific deployment credentials and host procedures outside the public repository. These instructions do not authorize deployment or change existing public website/DNS records.
 
 The canonical links and sitemap use `https://aigtechnology.in`. Update them if the production domain changes. A domain's presence in `CNAME` does not configure DNS, prove ownership, or activate HTTPS.
 

@@ -96,6 +96,8 @@ body.admin-app { background: #eef3f9; }
 tr { transition: background-color .16s ease; }
 tbody tr:hover { background: #f8fbff; }
 .status { border: 1px solid transparent; }
+.price-breakdown > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--admin-border); }
+.price-breakdown__total { margin-top: 4px; border-top: 2px solid var(--admin-navy) !important; border-bottom: 0 !important; font-size: 1.05rem; padding-top: 10px !important; }
 @media (prefers-reduced-motion: reduce) {
   .admin-main { scroll-behavior: auto; }
   .admin-nav a, .button, .filter-bar input, .filter-bar select, .login-card input { transition: none; }

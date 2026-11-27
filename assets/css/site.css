@@ -873,3 +873,34 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand-blue); box
   .home-hero__video { display: none; }
   .home-hero__media-controls { display: none; }
 }
+
+/* GST pricing & tax invoice styles */
+.price-gst-card { margin: auto 0 12px; padding: 10px 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--background-secondary); font-size: .88rem; }
+.price-gst-card__row { display: flex; justify-content: space-between; gap: 8px; color: var(--text-secondary); line-height: 1.45; }
+.price-gst-card__total { display: flex; justify-content: space-between; gap: 8px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--border-color); color: var(--brand-blue-dark); font-size: 1rem; font-weight: 750; }
+.product-price-breakdown { margin: 14px 0 18px; padding: 14px 16px; border: 1px solid #cce7f7; border-radius: var(--radius-md); background: var(--background-blue); max-width: 460px; }
+.product-price-breakdown__row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; color: var(--text-secondary); font-size: .95rem; }
+.product-price-breakdown__total { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #b5dcf4; color: var(--brand-navy); font-size: 1.15rem; font-weight: 750; }
+.product-price-breakdown__meta { margin: 8px 0 0; color: var(--text-muted); font-size: .82rem; }
+.price-breakdown__sub { padding: 3px 0 3px 14px !important; color: var(--text-muted); font-size: .86rem; }
+.gst-admin-box { padding: 16px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--background-secondary); }
+.gst-admin-box h3 { margin: 0 0 12px; font-size: 1.05rem; color: var(--brand-navy); }
+.gst-rate-row { display: grid; grid-template-columns: 1fr 110px; gap: 8px; }
+.gst-admin-preview { margin: 8px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: #fff; border: 1px solid var(--border-color); color: var(--brand-navy); font-size: .92rem; }
+.is-calculated-field { background: #f1f5f9 !important; color: var(--text-secondary); }
+.tax-invoice__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--border-color); padding-bottom: 14px; margin-bottom: 14px; }
+.tax-invoice__parties { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin: 16px 0; padding: 14px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--background-secondary); }
+.tax-invoice__parties h3 { margin: 0 0 6px; font-size: .95rem; color: var(--brand-navy); }
+.tax-invoice__parties p { margin: 0; font-size: .9rem; }
+.invoice-table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: .9rem; }
+.invoice-table th, .invoice-table td { padding: 10px 8px; border-bottom: 1px solid var(--border-color); text-align: left; vertical-align: top; }
+.invoice-table th { background: var(--background-secondary); color: var(--brand-navy); font-weight: 700; }
+.tax-invoice__totals { max-width: 380px; margin-left: auto; margin-top: 12px; }
+@media (max-width: 600px) {
+  .gst-rate-row { grid-template-columns: 1fr; }
+  .tax-invoice__totals { max-width: 100%; }
+}
+@media print {
+  .site-header, .site-footer, .page-hero, .announcement-banner, .mobile-bottom-nav, .mobile-shopping-tools, .floating-whatsapp, .no-print { display: none !important; }
+  .order-confirmation { border: 0; box-shadow: none; padding: 0; max-width: 100%; }
+}

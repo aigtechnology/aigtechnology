@@ -29,6 +29,11 @@ export function saveCatalogProduct(catalogId, product, idToken) {
       name: product.name,
       category: product.category || null,
       price: product.price,
+      base_price: product.basePrice ?? null,
+      gst_enabled: product.gstEnabled !== false,
+      gst_type: product.gstType === "exclude" ? "exclude" : "include",
+      gst_rate: product.gstRate ?? 18,
+      hsn_code: product.hsnCode || null,
       stock_quantity: product.stockQuantity,
       published: product.published,
       image_url: typeof firstImage === "string" ? firstImage : firstImage?.url || null,
@@ -36,6 +41,14 @@ export function saveCatalogProduct(catalogId, product, idToken) {
       upgrade_options: product.upgradeOptions || {}
     })
   });
+}
+
+export function fetchBackendProducts() {
+  return backendRequest("/products", { method: "GET" });
+}
+
+export function fetchBackendProduct(productRef) {
+  return backendRequest(`/products/${encodeURIComponent(productRef)}`, { method: "GET" });
 }
 
 export function archiveCatalogProduct(catalogId, idToken) {

@@ -104,7 +104,8 @@ service cloud.firestore {
           'name', 'slug', 'brand', 'model', 'category', 'sku', 'description',
           'specifications', 'condition', 'price', 'availability', 'stockQuantity',
           'warranty', 'images', 'featured', 'published', 'searchKeywords',
-          'upgradeOptions', 'createdAt', 'updatedAt'
+          'upgradeOptions', 'gstEnabled', 'gstType', 'gstRate', 'basePrice',
+          'gstAmount', 'finalPrice', 'hsnCode', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasAll([
           'name', 'slug', 'brand', 'model', 'category', 'sku', 'description',
@@ -134,6 +135,13 @@ service cloud.firestore {
         && optionalString(data, 'availability', 100)
         && optionalString(data, 'warranty', 500)
         && optionalString(data, 'searchKeywords', 1000)
+        && optionalBoolean(data, 'gstEnabled')
+        && (!('gstType' in data) || data.gstType in ['include', 'exclude'])
+        && (!('gstRate' in data) || (data.gstRate is number && data.gstRate >= 0 && data.gstRate <= 100))
+        && (!('basePrice' in data) || data.basePrice == null || (data.basePrice is number && data.basePrice >= 0))
+        && (!('gstAmount' in data) || data.gstAmount == null || (data.gstAmount is number && data.gstAmount >= 0))
+        && (!('finalPrice' in data) || data.finalPrice == null || (data.finalPrice is number && data.finalPrice >= 0))
+        && optionalString(data, 'hsnCode', 20)
         && (data.price == null || (data.price is number && data.price >= 0))
         && (data.stockQuantity == null ||
           (data.stockQuantity is number && data.stockQuantity >= 0));

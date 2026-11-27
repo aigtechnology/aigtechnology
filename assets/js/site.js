@@ -1,5 +1,6 @@
 import { getProductById, getProducts, getPublicSettings, submitEnquiry } from "./firestore.js?v=20261025-retailer";
-import { backendRequest } from "./backend-api.js?v=20261114-services";
+import { backendRequest, fetchBackendProduct, fetchBackendProducts } from "./backend-api.js?v=20261127-gst";
+import { formatInr, resolveProductGst } from "./gst-pricing.js?v=20261127-gst";
 import { uploadProductImage } from "./cloudinary.js";
 import { isFirebaseConfigured } from "./firebase-client.js";
 import { businessContactConfig } from "./firebase-config.js";
@@ -328,14 +329,60 @@ function setupHomeHero() {
   }).catch(() => video.classList.add("is-unavailable"));
 }
 
+function mergeBackendGst(products, backendProducts) {
+  if (!Array.isArray(backendProducts) || !backendProducts.length) return products;
+  const byCatalogId = new Map();
+  const bySku = new Map();
+  for (const item of backendProducts) {
+    if (item.catalog_id) byCatalogId.set(item.catalog_id, item);
+    if (item.sku) bySku.set(item.sku, item);
+  }
+  return products.map(product => {
+    const match = (product.id && byCatalogId.get(product.id)) || (product.sku && bySku.get(product.sku));
+    if (!match) return product;
+    return { ...product, _backendGst: match };
+  });
+}
+
+function renderCardPriceHtml(product) {
+  const gst = resolveProductGst(product);
+  if (!gst.hasPrice) return `<p class="price"><span class="price-missing">Price on enquiry</span></p>`;
+  if (gst.gstRate > 0) {
+    return `<div class="price-gst-card" aria-label="Product price breakdown">
+      <div class="price-gst-card__row"><span>Base Price:</span><span>${escapeHtml(formatInr(gst.basePrice))}</span></div>
+      <div class="price-gst-card__row"><span>GST (${escapeHtml(String(gst.gstRate))}%):</span><span>${escapeHtml(formatInr(gst.gstAmount))}</span></div>
+      <div class="price-gst-card__total"><span>Total Price:</span><strong>${escapeHtml(formatInr(gst.finalPrice))}</strong></div>
+    </div>`;
+  }
+  return `<div class="price-gst-card" aria-label="Product price breakdown">
+    <div class="price-gst-card__row"><span>Base Price:</span><span>${escapeHtml(formatInr(gst.basePrice))}</span></div>
+    <div class="price-gst-card__row"><span>GST (0%):</span><span>₹0</span></div>
+    <div class="price-gst-card__total"><span>Total Price:</span><strong>${escapeHtml(formatInr(gst.finalPrice))}</strong></div>
+  </div>`;
+}
+
+function renderDetailPriceBreakdownHtml(product, extraAmount = 0) {
+  const gst = resolveProductGst(product, extraAmount);
+  if (!gst.hasPrice) return `<p class="price"><span class="price-missing">Price on enquiry</span></p>`;
+  const rateLabel = gst.gstEnabled && gst.gstRate > 0 ? `${gst.gstRate}%` : "0% (No GST)";
+  return `<div class="product-price-breakdown" data-product-price-breakdown>
+    <div class="product-price-breakdown__row"><span>Product Base Price</span><strong>${escapeHtml(formatInr(gst.basePrice, { exactDecimals: true }))}</strong></div>
+    <div class="product-price-breakdown__row"><span>GST Rate</span><strong>${escapeHtml(rateLabel)}</strong></div>
+    <div class="product-price-breakdown__row"><span>GST Amount</span><strong>${escapeHtml(formatInr(gst.gstAmount, { exactDecimals: true }))}</strong></div>
+    <div class="product-price-breakdown__total"><span>Final Price Including GST</span><strong>${escapeHtml(formatInr(gst.finalPrice, { exactDecimals: true }))}</strong></div>
+    ${gst.hsnCode ? `<p class="product-price-breakdown__meta">HSN Code: ${escapeHtml(gst.hsnCode)}</p>` : ""}
+  </div>`;
+}
+
 function productWhatsAppUrl(product) {
   const number = String(businessWhatsAppNumber || "").replace(/\D/g, "");
   if (number.length < 8 || number.length > 15) return "";
   const productUrl = new URL(`product.html?id=${encodeURIComponent(product.id)}`, document.baseURI).href;
+  const gst = resolveProductGst(product);
   const details = [
     `Hello AIG TECHNOLOGY, I am interested in this product: ${product.name}.`,
     product.model ? `Model: ${product.model}` : "",
-    product.price !== undefined && product.price !== null && product.price !== "" ? `Listed price: ${formatPrice(product.price)}` : "",
+    gst.hasPrice ? `Base Price: ${formatInr(gst.basePrice)}, GST (${gst.gstRate}%): ${formatInr(gst.gstAmount)}, Total Price (incl. GST): ${formatInr(gst.finalPrice)}` : "",
     product.condition ? `Condition: ${product.condition}` : "",
     product.warranty ? `Warranty: ${product.warranty}` : "",
     `Product link: ${productUrl}`,
@@ -406,8 +453,13 @@ function setupProductConfigurator(root, product) {
       const target = panel.querySelector(`[data-configurator-value="${type}"]`);
       if (target) target.textContent = value;
     });
+    const gst = resolveProductGst(product, extra);
     const summary = panel.querySelector("[data-configurator-summary]");
-    summary.innerHTML = `<strong>Final price: ${escapeHtml(formatPrice(base + extra))}</strong>${chosen.length ? `<span>${chosen.map(option => `${escapeHtml(option.label)} (+${escapeHtml(formatPrice(option.price))})`).join(" &middot; ")}</span>` : "<span>No upgrade selected</span>"}`;
+    summary.innerHTML = `<strong>Final price (incl. GST): ${escapeHtml(formatInr(gst.finalPrice, { exactDecimals: true }))}</strong><span>Base: ${escapeHtml(formatInr(gst.basePrice, { exactDecimals: true }))} + GST (${escapeHtml(String(gst.gstRate))}%): ${escapeHtml(formatInr(gst.gstAmount, { exactDecimals: true }))}</span>${chosen.length ? `<span>Upgrades: ${chosen.map(option => `${escapeHtml(option.label)} (+${escapeHtml(formatPrice(option.price))})`).join(" &middot; ")}</span>` : "<span>No upgrade selected</span>"}`;
+    const detailBreakdown = root.querySelector("[data-product-price-breakdown]");
+    if (detailBreakdown) {
+      detailBreakdown.outerHTML = renderDetailPriceBreakdownHtml(product, extra);
+    }
     const selectedColour = chosen.find(option => option.type === "colour");
     const colourSource = selectedColour ? options.colour.find(option => option.id === selectedColour.id) : options.colour.find(option => option.default) || options.colour[0];
     const configuration = Object.fromEntries(chosen.map(option => [option.type, option.id]));
@@ -525,7 +577,7 @@ function productCard(product) {
       <div class="product-badges"><span class="badge">${escapeHtml(product.condition || "Condition to be confirmed")}</span>${product.featured ? '<span class="badge badge-featured">Featured</span>' : ""}</div>
       <h3><a href="product.html?id=${encodeURIComponent(product.id)}">${escapeHtml(product.name)}</a></h3>
       <p class="product-meta">${details || "AIG TECHNOLOGY product"}</p>
-      <p class="price">${product.price !== undefined && product.price !== null && product.price !== "" ? escapeHtml(formatPrice(product.price)) : '<span class="price-missing">Price on enquiry</span>'}</p>
+      ${renderCardPriceHtml(product)}
       <p class="product-availability">${escapeHtml(product.availability || "Availability confirmed by enquiry")}</p>
       <div class="product-actions">
         ${cartButton(product)}
@@ -552,7 +604,11 @@ async function loadProductGrid(container, options = {}) {
   }
   showProductLoading(container);
   try {
-    const products = await getProducts(options);
+    const [rawProducts, backendProducts] = await Promise.all([
+      getProducts(options),
+      fetchBackendProducts().catch(() => [])
+    ]);
+    const products = mergeBackendGst(rawProducts, backendProducts);
     container.innerHTML = products.length ? products.map(productCard).join("") : `<div class="empty-state">No published products are available yet. Please check back later or contact us.</div>`;
     setupImageFallbacks(container);
     setupCartActions(container);
@@ -673,8 +729,16 @@ async function initProducts() {
         (!condition?.value || product.condition === condition.value);
     });
     if (sort?.value === "name") list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    if (sort?.value === "price-asc") list.sort((a, b) => Number(a.price ?? Infinity) - Number(b.price ?? Infinity));
-    if (sort?.value === "price-desc") list.sort((a, b) => Number(b.price ?? -Infinity) - Number(a.price ?? -Infinity));
+    if (sort?.value === "price-asc") list.sort((a, b) => {
+      const pa = resolveProductGst(a);
+      const pb = resolveProductGst(b);
+      return (pa.hasPrice ? pa.finalPrice : Infinity) - (pb.hasPrice ? pb.finalPrice : Infinity);
+    });
+    if (sort?.value === "price-desc") list.sort((a, b) => {
+      const pa = resolveProductGst(a);
+      const pb = resolveProductGst(b);
+      return (pb.hasPrice ? pb.finalPrice : -Infinity) - (pa.hasPrice ? pa.finalPrice : -Infinity);
+    });
     grid.innerHTML = list.length ? list.map(productCard).join("") : `<div class="empty-state">No products match these filters.</div>`;
     setupImageFallbacks(grid);
     setupCartActions(grid);
@@ -727,11 +791,15 @@ async function initProductDetails() {
   }
   target.innerHTML = `<div class="loading-state">Loading product details…</div>`;
   try {
-    const product = await getProductById(id);
-    if (!product) {
+    const [rawProduct, backendProduct] = await Promise.all([
+      getProductById(id),
+      fetchBackendProduct(id).catch(() => null)
+    ]);
+    if (!rawProduct) {
       target.innerHTML = `<div class="empty-state">This product is no longer available. <a href="products.html">Browse current products</a>.</div>`;
       return;
     }
+    const product = backendProduct ? { ...rawProduct, _backendGst: backendProduct } : rawProduct;
     const images = Array.isArray(product.images) ? product.images.map(image => {
       if (typeof image === "string") return { url: image, alt: product.name };
       if (!image || typeof image.url !== "string") return null;
@@ -749,7 +817,7 @@ async function initProductDetails() {
         <span class="badge">${escapeHtml(product.condition || "Condition to be confirmed")}</span>
         <h1>${escapeHtml(product.name)}</h1>
         <p class="product-meta">${[product.brand, product.model, product.sku ? `SKU ${product.sku}` : ""].filter(Boolean).map(escapeHtml).join(" · ")}</p>
-        <p class="price">${product.price !== undefined && product.price !== null && product.price !== "" ? escapeHtml(formatPrice(product.price)) : '<span class="price-missing">Price on enquiry</span>'}</p>
+        ${renderDetailPriceBreakdownHtml(product)}
         ${specifications.length ? `<h2>Specifications</h2><dl class="spec-list">${specifications.map(([key, value]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>` : ""}
         ${productConfigurator(product)}
         <p class="product-description">${escapeHtml(product.description || "Contact us for product details.")}</p>
@@ -1070,7 +1138,11 @@ async function initHomepage() {
   showProductLoading(featured);
   let products = [];
   try {
-    products = await getProducts({ max: 200 });
+    const [rawProducts, backendProducts] = await Promise.all([
+      getProducts({ max: 200 }),
+      fetchBackendProducts().catch(() => [])
+    ]);
+    products = mergeBackendGst(rawProducts, backendProducts);
     renderProductList(featured, products.filter(product => product.featured === true).slice(0, 4), "No featured products are available yet. Please browse the catalogue.");
   } catch (error) {
     showError(featured, error);

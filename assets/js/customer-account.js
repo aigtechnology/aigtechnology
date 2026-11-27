@@ -27,7 +27,24 @@ function renderLinkedOrders(account) {
     const row = document.createElement("li"); row.className = "purchase-record";
     const title = document.createElement("p"); title.className = "purchase-record__title"; title.textContent = `${index + 1}. Order ${order.order_id}`; row.append(title);
     const meta = document.createElement("dl"); meta.className = "purchase-record__meta";
-    [["Products", (order.items || []).map(item => `${item.name} × ${item.quantity}`).join(", ")], ["Purchase date", formatDate(order.order_date)], ["Payment", order.payment_status], ["Delivery status", order.status || "Order Placed"], ["Total paid", formatAmount(order.total_amount)], ["Dispatch date", formatDate(order.actual_dispatch_date || order.dispatch_date)], ["Estimated delivery", formatDate(order.estimated_delivery_date)], ["Shipment", order.tracking_number ? `${order.carrier || "Courier"} · ${order.tracking_number}` : "Tracking details will be available once your order is dispatched."]].forEach(([label, value]) => { const term = document.createElement("dt"); term.textContent = label; const description = document.createElement("dd"); description.textContent = value || "Not recorded"; meta.append(term, description); });
+    const isIntra = order.tax_regime === "CGST_SGST";
+    const gstText = Number(order.gst_amount || 0) > 0
+      ? `${formatAmount(order.gst_amount)} (${isIntra ? `CGST ${formatAmount(order.cgst_amount)} + SGST ${formatAmount(order.sgst_amount)}` : `IGST ${formatAmount(order.igst_amount)}`})`
+      : formatAmount(0);
+    [
+      ["Invoice", order.invoice_number || order.order_id],
+      ["Products", (order.items || []).map(item => `${item.name} × ${item.quantity} (Base ${formatAmount(item.taxable_value ?? item.subtotal)} + GST ${Number(item.gst_rate || 0)}%)`).join(", ")],
+      ["Purchase date", formatDate(order.order_date)],
+      ["Payment", order.payment_status],
+      ["Delivery status", order.status || "Order Placed"],
+      ["Base Price (Taxable)", formatAmount(order.base_subtotal ?? order.subtotal)],
+      ["GST", gstText],
+      ["Shipping Charges", formatAmount(order.delivery_charge || 0)],
+      ["Grand Total", formatAmount(order.total_amount)],
+      ["Dispatch date", formatDate(order.actual_dispatch_date || order.dispatch_date)],
+      ["Estimated delivery", formatDate(order.estimated_delivery_date)],
+      ["Shipment", order.tracking_number ? `${order.carrier || "Courier"} · ${order.tracking_number}` : "Tracking details will be available once your order is dispatched."]
+    ].forEach(([label, value]) => { const term = document.createElement("dt"); term.textContent = label; const description = document.createElement("dd"); description.textContent = value || "Not recorded"; meta.append(term, description); });
     row.append(meta);
     if (order.tracking_url && /^https?:\/\//i.test(order.tracking_url)) { const link = document.createElement("a"); link.className = "button button-secondary button-small"; link.href = order.tracking_url; link.target = "_blank"; link.rel = "noopener"; link.textContent = "Track shipment"; row.append(link); }
     return row;

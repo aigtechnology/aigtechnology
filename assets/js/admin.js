@@ -1,11 +1,12 @@
 import { login, logout, watchAdmin } from "./auth.js";
 import { auth } from "./firebase-client.js";
-import { archiveCatalogProduct, saveCatalogProduct } from "./backend-api.js?v=20261107-safe-catalog";
+import { archiveCatalogProduct, saveCatalogProduct } from "./backend-api.js?v=20261127-gst";
 import { validateCatalogImport } from "./catalog-import.js?v=20261107-safe-catalog";
 import {
   adminListCatalogProductsForImport, adminListEnquiries, adminListProducts, readAdminSettings, removeEnquiry,
   removeProduct, saveProduct, savePublicSettings, updateEnquiry, updateProductCheckoutFields
 } from "./firestore.js?v=20261107-safe-catalog";
+import { formatInr, resolveProductGst, round2 } from "./gst-pricing.js?v=20261127-gst";
 import { uploadHomepageMedia, uploadProductImage } from "./cloudinary.js";
 
 const $ = selector => document.querySelector(selector);
@@ -156,17 +157,125 @@ function productFormData(form) {
   });
   const specifications = parseSpecs(value("specifications"));
   [["Processor", "processorSpec"], ["RAM", "ramSpec"], ["HDD", "hddSpec"], ["SSD", "ssdSpec"]].forEach(([label, field]) => { if (value(field)) specifications[label] = value(field); });
-  const price = value("price");
+  const gstEnabled = form.elements.gstEnabled ? form.elements.gstEnabled.checked : true;
+  const gstType = form.elements.gstType ? form.elements.gstType.value : "include";
+  const gstRateRaw = form.elements.gstRate ? form.elements.gstRate.value.trim() : "18";
+  const gstRate = gstRateRaw === "" ? 18 : Number(gstRateRaw);
+  if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100) throw new Error("GST rate must be between 0% and 100%.");
+  const basePriceRaw = form.elements.basePrice ? form.elements.basePrice.value.trim() : "";
+  const priceRaw = value("price");
+  const hsnCode = form.elements.hsnCode ? form.elements.hsnCode.value.trim() : "";
+  const hasAnyPrice = gstType === "exclude" ? (basePriceRaw !== "" || priceRaw !== "") : (priceRaw !== "" || basePriceRaw !== "");
+  let computed = null;
+  if (hasAnyPrice) {
+    computed = resolveProductGst({
+      price: priceRaw !== "" ? Number(priceRaw) : null,
+      basePrice: basePriceRaw !== "" ? Number(basePriceRaw) : null,
+      gstEnabled,
+      gstType,
+      gstRate
+    });
+  }
   return {
     name: value("name"), slug: value("slug"), brand: value("brand"), model: value("model"),
     category: value("category"), sku: value("sku"), description: value("description"),
     specifications, upgradeOptions: { ram: readUpgradeOptions("ram"), hdd: readUpgradeOptions("hdd"), ssd: readUpgradeOptions("ssd"), combined: readUpgradeOptions("combined", true), colour: readColourOptions() }, condition: value("condition"),
-    price: price ? Number(price) : null, availability: value("availability"),
+    price: computed ? computed.finalPrice : null,
+    finalPrice: computed ? computed.finalPrice : null,
+    basePrice: computed ? computed.basePrice : null,
+    gstAmount: computed ? computed.gstAmount : null,
+    gstRate: round2(gstRate),
+    gstType,
+    gstEnabled,
+    hsnCode,
+    availability: value("availability"),
     stockQuantity: value("stockQuantity") ? Number(value("stockQuantity")) : null,
     warranty: value("warranty"), images, featured: form.elements.featured.checked,
     published: form.elements.published.checked,
     searchKeywords: [value("name"), value("brand"), value("model"), value("category"), value("sku")].join(" ").toLowerCase()
   };
+}
+
+function setupProductGstForm(form) {
+  if (!form || form._syncGstPreview) return;
+  const enabledInput = form.elements.gstEnabled;
+  const typeSelect = form.elements.gstType;
+  const presetSelect = form.querySelector("#p-gst-rate-preset");
+  const rateInput = form.elements.gstRate;
+  const baseInput = form.elements.basePrice;
+  const priceInput = form.elements.price;
+  const preview = form.querySelector("#p-gst-preview");
+  if (!enabledInput || !typeSelect || !rateInput || !baseInput || !priceInput || !preview) return;
+
+  const syncPresetFromRate = () => {
+    const val = String(round2(rateInput.value || 0));
+    const match = [...(presetSelect?.options || [])].find(opt => opt.value === val);
+    if (presetSelect) presetSelect.value = match ? val : "custom";
+  };
+
+  const updatePreview = (sourceChanged = "") => {
+    const gstEnabled = enabledInput.checked;
+    const gstType = typeSelect.value === "exclude" ? "exclude" : "include";
+    const gstRate = rateInput.value === "" ? 18 : Number(rateInput.value);
+    rateInput.disabled = !gstEnabled;
+    if (presetSelect) presetSelect.disabled = !gstEnabled;
+
+    baseInput.readOnly = gstType === "include";
+    priceInput.readOnly = gstType === "exclude";
+    baseInput.classList.toggle("is-calculated-field", gstType === "include");
+    priceInput.classList.toggle("is-calculated-field", gstType === "exclude");
+
+    if (sourceChanged === "type") {
+      if (gstType === "exclude" && baseInput.value === "" && priceInput.value !== "") {
+        baseInput.value = priceInput.value;
+      } else if (gstType === "include" && priceInput.value === "" && baseInput.value !== "") {
+        priceInput.value = baseInput.value;
+      }
+    }
+
+    const activeRaw = gstType === "exclude" ? baseInput.value.trim() : priceInput.value.trim();
+    if (!activeRaw || !Number.isFinite(Number(activeRaw)) || Number(activeRaw) < 0) {
+      if (gstType === "exclude") priceInput.value = "";
+      else baseInput.value = "";
+      preview.textContent = "Enter a valid price to preview the Base Price, GST amount, and Final Selling Price.";
+      return;
+    }
+
+    const calc = resolveProductGst({
+      price: gstType === "include" ? Number(priceInput.value) : null,
+      basePrice: gstType === "exclude" ? Number(baseInput.value) : null,
+      gstEnabled,
+      gstType,
+      gstRate: Number.isFinite(gstRate) ? gstRate : 18
+    });
+
+    if (gstType === "exclude") priceInput.value = String(calc.finalPrice);
+    else baseInput.value = String(calc.basePrice);
+
+    preview.innerHTML = calc.gstRate > 0
+      ? `<strong>Base Price:</strong> ${escapeHtml(formatInr(calc.basePrice, { exactDecimals: true }))} + <strong>GST (${escapeHtml(String(calc.gstRate))}%):</strong> ${escapeHtml(formatInr(calc.gstAmount, { exactDecimals: true }))} = <strong>Final Selling Price:</strong> ${escapeHtml(formatInr(calc.finalPrice, { exactDecimals: true }))}`
+      : `<strong>GST disabled / 0%</strong> · <strong>Base Price = Final Selling Price:</strong> ${escapeHtml(formatInr(calc.finalPrice, { exactDecimals: true }))}`;
+  };
+
+  presetSelect?.addEventListener("change", () => {
+    if (presetSelect.value !== "custom") {
+      rateInput.value = presetSelect.value;
+      updatePreview("rate");
+    } else {
+      rateInput.focus();
+    }
+  });
+  rateInput.addEventListener("input", () => { syncPresetFromRate(); updatePreview("rate"); });
+  enabledInput.addEventListener("change", () => updatePreview("enabled"));
+  typeSelect.addEventListener("change", () => updatePreview("type"));
+  baseInput.addEventListener("input", () => updatePreview("base"));
+  priceInput.addEventListener("input", () => updatePreview("price"));
+
+  form._syncGstPreview = () => {
+    syncPresetFromRate();
+    updatePreview();
+  };
+  form._syncGstPreview();
 }
 
 function ensureUpgradeFields(form) {
@@ -222,7 +331,7 @@ function attachCatalogImport() {
   if (!fileInput && $("#sync-catalog")) {
     const panel = document.createElement("section");
     panel.className = "panel";
-    panel.innerHTML = `<h2 style="font-size:1.35rem">Controlled Firebase catalog import</h2><p>Download the mapping template, enter an approved SKU and actual numeric stock for each product, then run a read-only dry run. Existing prices and publish status are never changed by this import.</p><p><a href="../FIREBASE_PRODUCT_MAPPING_REPORT.md">View the product mapping report</a> · <a href="../FIREBASE_PRODUCT_MAPPING_IMPORT_TEMPLATE.csv" download>Download the CSV template</a></p><div class="field"><label for="catalog-mapping-file">Completed mapping CSV</label><input id="catalog-mapping-file" type="file" accept=".csv,text/csv"></div><button id="catalog-import-dry-run" class="button button-secondary" type="button">Run dry run</button> <button id="catalog-import-apply" class="button" type="button" disabled>Apply reviewed mapping</button><a id="catalog-import-audit" hidden>Download import audit log</a><pre id="catalog-import-preview" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>`;
+    panel.innerHTML = `<h2 style="font-size:1.35rem">Controlled Firebase catalog import</h2><p>Download the mapping template, enter an approved SKU and actual numeric stock for each product, then run a read-only dry run. Existing prices and publish status are never changed by this import.</p><p><a href="../FIREBASE_PRODUCT_MAPPING_IMPORT_TEMPLATE.csv" download>Download the CSV template</a></p><div class="field"><label for="catalog-mapping-file">Completed mapping CSV</label><input id="catalog-mapping-file" type="file" accept=".csv,text/csv"></div><button id="catalog-import-dry-run" class="button button-secondary" type="button">Run dry run</button> <button id="catalog-import-apply" class="button" type="button" disabled>Apply reviewed mapping</button><a id="catalog-import-audit" hidden>Download import audit log</a><pre id="catalog-import-preview" role="status" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>`;
     $("#sync-catalog").closest(".panel").insertAdjacentElement("afterend", panel);
     fileInput = $("#catalog-mapping-file");
   }
@@ -328,6 +437,7 @@ function attachCatalogImport() {
 async function loadProducts() {
   const form = $("#product-form");
   ensureUpgradeFields(form);
+  setupProductGstForm(form);
   const status = $("#admin-message");
   const list = $("#product-list");
   const [products, settings] = await Promise.all([adminListProducts(), readAdminSettings()]);
@@ -341,7 +451,13 @@ async function loadProducts() {
   const selectedCategory = categorySelect.value;
   categorySelect.innerHTML = `<option value="">Select category</option>${categories.map(category => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join("")}`;
   if (categories.includes(selectedCategory)) categorySelect.value = selectedCategory;
-  list.innerHTML = products.map(product => `<tr><td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td><td>${escapeHtml(product.price ?? "On enquiry")}</td><td>${product.published ? "Published" : "Draft"}</td><td><div class="admin-actions"><button class="button button-secondary button-small" type="button" data-edit="${escapeHtml(product.id)}">Edit</button><button class="button button-small" type="button" data-delete="${escapeHtml(product.id)}">Delete</button></div></td></tr>`).join("") || `<tr><td colspan="5">No products yet. Add a product using the form.</td></tr>`;
+  list.innerHTML = products.map(product => {
+    const pricing = resolveProductGst(product);
+    const priceCell = pricing.hasPrice
+      ? `<strong>${escapeHtml(formatInr(pricing.finalPrice))}</strong><br><small>Base ${escapeHtml(formatInr(pricing.basePrice))} + ${pricing.gstRate > 0 ? `GST ${escapeHtml(String(pricing.gstRate))}% (${pricing.gstType === "exclude" ? "Excl." : "Incl."})` : "GST Off"}</small>`
+      : "On enquiry";
+    return `<tr><td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td><td>${priceCell}</td><td>${product.published ? "Published" : "Draft"}</td><td><div class="admin-actions"><button class="button button-secondary button-small" type="button" data-edit="${escapeHtml(product.id)}">Edit</button><button class="button button-small" type="button" data-delete="${escapeHtml(product.id)}">Delete</button></div></td></tr>`;
+  }).join("") || `<tr><td colspan="5">No products yet. Add a product using the form.</td></tr>`;
   const syncCatalogButton = $("#sync-catalog");
   if (syncCatalogButton && syncCatalogButton.dataset.bound !== "true") {
     syncCatalogButton.dataset.bound = "true";
@@ -378,6 +494,11 @@ async function loadProducts() {
     const product = products.find(item => item.id === button.dataset.edit);
     if (!product) return;
     for (const key of ["name", "slug", "brand", "model", "sku", "description", "condition", "price", "availability", "stockQuantity", "warranty"]) form.elements[key].value = product[key] ?? "";
+    if (form.elements.gstEnabled) form.elements.gstEnabled.checked = product.gstEnabled !== false;
+    if (form.elements.gstType) form.elements.gstType.value = product.gstType === "exclude" ? "exclude" : "include";
+    if (form.elements.gstRate) form.elements.gstRate.value = product.gstRate ?? 18;
+    if (form.elements.basePrice) form.elements.basePrice.value = product.basePrice ?? "";
+    if (form.elements.hsnCode) form.elements.hsnCode.value = product.hsnCode ?? "";
     categorySelect.value = categories.find(category => category.toLowerCase() === String(product.category || "").trim().toLowerCase()) || "";
     form.elements.specifications.value = Object.entries(product.specifications || {}).map(([key, value]) => `${key}: ${value}`).join("\n");
     fillUpgradeFields(form, product);
@@ -385,6 +506,7 @@ async function loadProducts() {
     form.elements.featured.checked = Boolean(product.featured);
     form.elements.published.checked = Boolean(product.published);
     form.elements.productId.value = product.id;
+    form._syncGstPreview?.();
     $("#product-form-title").textContent = "Edit product";
     form.scrollIntoView({ behavior: "smooth" });
   }));
@@ -429,12 +551,24 @@ async function loadProducts() {
         }
         form.reset();
         form.elements.productId.value = "";
+        if (form.elements.gstEnabled) form.elements.gstEnabled.checked = true;
+        if (form.elements.gstType) form.elements.gstType.value = "include";
+        if (form.elements.gstRate) form.elements.gstRate.value = "18";
+        form._syncGstPreview?.();
         $("#product-form-title").textContent = "Add product";
         await loadProducts();
       } catch (error) { statusMessage(status, error.message, true); }
       finally { button.disabled = false; }
     });
-    $("#clear-product-form").addEventListener("click", () => { form.reset(); form.elements.productId.value = ""; $("#product-form-title").textContent = "Add product"; });
+    $("#clear-product-form").addEventListener("click", () => {
+      form.reset();
+      form.elements.productId.value = "";
+      if (form.elements.gstEnabled) form.elements.gstEnabled.checked = true;
+      if (form.elements.gstType) form.elements.gstType.value = "include";
+      if (form.elements.gstRate) form.elements.gstRate.value = "18";
+      form._syncGstPreview?.();
+      $("#product-form-title").textContent = "Add product";
+    });
     $("#add-category").addEventListener("click", async () => {
       const input = $("#new-category");
       const category = input.value.trim();

@@ -6,7 +6,9 @@ import { uploadProductImage } from "./cloudinary.js";
 import { isFirebaseConfigured } from "./firebase-client.js";
 import { businessContactConfig } from "./firebase-config.js";
 import { addCartItem, cartItemCount } from "./cart-store.js";
-import { readVerifiedPurchase } from "./purchase-verification.js?v=20261114-purchase";
+import { readVerifiedPurchase } from "./purchase-verification.js?v=20261127-mobile-ui";
+import { initMobileBottomNav } from "./mobile-nav.js?v=20261127-mobile-ui";
+import { API_BASE_URL } from "./api-config.js?v=20261116-live";
 
 const byId = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
@@ -248,33 +250,7 @@ function setupMobileSearch() {
 }
 
 function setupMobileBottomNav() {
-  if (document.querySelector(".mobile-bottom-nav") || !document.querySelector(".site-footer")) return;
-  const nav = document.createElement("nav");
-  nav.className = "mobile-bottom-nav";
-  nav.setAttribute("aria-label", "Mobile shopping navigation");
-  nav.innerHTML = `<a href="index.html" data-mobile-tab="home"><span aria-hidden="true">⌂</span><small>Home</small></a><a href="index.html#mobile-categories" data-mobile-tab="categories"><span aria-hidden="true">▦</span><small>Categories</small></a><a href="products.html#filter-search" data-mobile-tab="search"><span aria-hidden="true">⌕</span><small>Search</small></a><a href="cart.html" data-mobile-tab="cart"><span aria-hidden="true">🛒<b class="mobile-bottom-nav__badge" id="mobile-cart-count">0</b></span><small>Cart</small></a><a href="customer-account.html" data-mobile-tab="account"><span aria-hidden="true">♙</span><small>Account</small></a>`;
-  document.body.append(nav);
-  const current = location.pathname.split("/").pop() || "index.html";
-  const active = current === "index.html" ? "home" : current === "products.html" || current === "product.html" ? "categories" : current === "cart.html" || current === "checkout.html" ? "cart" : current.includes("customer") ? "account" : "";
-  nav.querySelector(`[data-mobile-tab="${active}"]`)?.classList.add("is-active");
-  const refresh = () => {
-    const badge = byId("mobile-cart-count");
-    if (badge) badge.textContent = String(cartItemCount());
-  };
-  try { refresh(); } catch { /* cart store may not be initialized on a non-shopping page */ }
-  window.addEventListener("aig-cart-updated", refresh);
-  nav.querySelector('[data-mobile-tab="search"]')?.addEventListener("click", event => {
-    const search = byId("mobile-search-input") || byId("filter-search");
-    if (search && current === "products.html") {
-      event.preventDefault();
-      search.focus();
-      search.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "center" });
-      return;
-    }
-    if (!search) return;
-    event.preventDefault();
-    window.location.href = "products.html#filter-search";
-  });
+  initMobileBottomNav();
 }
 
 function setupHomeHero() {
@@ -893,19 +869,70 @@ async function initProductDetails() {
   } catch (error) { showError(target, error); }
 }
 
+async function resolveVerifiedPurchasesForService() {
+  const cached = readVerifiedPurchase();
+  if (cached?.verified) {
+    return Array.isArray(cached.purchases) && cached.purchases.length ? cached.purchases : [cached];
+  }
+  if (!API_BASE_URL) return [];
+  try {
+    const res = await fetch(`${API_BASE_URL}/customer/account`, { credentials: "include" });
+    if (!res.ok) return [];
+    const account = await res.json();
+    const mobile = String(account.customer?.phone || account.verified_mobile || "").replace(/\D/g, "").slice(-10);
+    const list = [];
+    (account.orders || []).forEach(order => {
+      list.push({
+        verified: true,
+        invoice_type: "ONLINE",
+        source: "ONLINE",
+        reference: order.order_id,
+        customer_name: order.customer || account.customer?.full_name || "",
+        mobile,
+        products: (order.items || []).map(item => ({ name: item.name }))
+      });
+    });
+    (account.offline_purchases || []).forEach(rec => {
+      list.push({
+        verified: true,
+        invoice_type: rec.invoice_type || "GST",
+        source: rec.invoice_type || "GST",
+        reference: rec.reference,
+        customer_name: rec.customer_name || account.customer?.full_name || "",
+        mobile: String(rec.mobile || mobile).replace(/\D/g, "").slice(-10),
+        products: rec.products || []
+      });
+    });
+    return list;
+  } catch {
+    return [];
+  }
+}
+
 async function initServiceEnquiry() {
   const form = byId("service-enquiry-form");
   if (!form) return;
-  const verifiedPurchase = readVerifiedPurchase();
-  if (!verifiedPurchase?.verified) {
-    window.location.replace("customer-login.html?return=services.html");
+  const requestedCategory = new URLSearchParams(location.search).get("category");
+  if (requestedCategory && form.elements.serviceCategory) {
+    form.elements.serviceCategory.value = requestedCategory;
+  }
+  const verifiedPurchases = await resolveVerifiedPurchasesForService();
+  if (!verifiedPurchases.length) {
+    form.hidden = true;
+    const prompt = document.createElement("div");
+    prompt.className = "service-login-gate panel";
+    prompt.innerHTML = `<p class="eyebrow">Customer verification required</p>
+      <h3>Verify your purchase to book a service</h3>
+      <p>Warranty-linked repairs, diagnostics, and hardware upgrades require a verified website order or store invoice.</p>
+      <div class="product-actions" style="margin-top:16px">
+        <a class="button" href="customer-login.html?return=${encodeURIComponent("services.html#service-enquiry")}">Verify Purchase / Sign In</a>
+        <a class="button button-secondary" href="contact.html">General Contact Enquiry</a>
+      </div>`;
+    form.before(prompt);
     return;
   }
   const gate = document.createElement("p");
   gate.className = "notice notice-success";
-  const verifiedPurchases = Array.isArray(verifiedPurchase.purchases) && verifiedPurchase.purchases.length
-    ? verifiedPurchase.purchases
-    : [verifiedPurchase];
   let selectedPurchase = verifiedPurchases[0];
   gate.textContent = `${verifiedPurchases.length} purchase record${verifiedPurchases.length === 1 ? "" : "s"} verified. Select the product you need help with below.`;
   form.before(gate);
@@ -925,6 +952,7 @@ async function initServiceEnquiry() {
     form.querySelector(".form-grid")?.prepend(field);
     select.addEventListener("change", () => {
       selectedPurchase = verifiedPurchases[Number(select.value)] || verifiedPurchases[0];
+      syncVerifiedFields();
     });
   }
   const syncVerifiedFields = () => {
@@ -932,6 +960,12 @@ async function initServiceEnquiry() {
     const mobileField = form.elements.purchaseMobile;
     if (referenceField) referenceField.value = selectedPurchase.reference || "";
     if (mobileField) mobileField.value = selectedPurchase.mobile || "";
+    if (form.elements.name && !form.elements.name.value && selectedPurchase.customer_name) {
+      form.elements.name.value = selectedPurchase.customer_name;
+    }
+    if (form.elements.phone && !form.elements.phone.value && selectedPurchase.mobile) {
+      form.elements.phone.value = selectedPurchase.mobile;
+    }
   };
   ["address", "preferredContactTime"].forEach(name => {
     const field = form.elements[name];

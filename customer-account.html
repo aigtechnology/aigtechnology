@@ -2,13 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>My Account | AIG Technology</title>
+  <meta name="description" content="View your AIG Technology customer profile, online orders, store invoices, tracking updates, and service booking history.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/site.css?v=20261116-modern-ui">
+  <link rel="stylesheet" href="assets/css/site.css?v=20261127-mobile-ui">
 </head>
-<body>
+<body class="customer-auth-page customer-account-page">
   <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- Desktop header (preserved for desktop UI) -->
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html" aria-label="AIG TECHNOLOGY home"><img src="assets/images/aig-technology-logo.jpeg" alt="AIG TECHNOLOGY"></a>
@@ -21,39 +24,273 @@
       </nav>
     </div>
   </header>
+
+  <!-- Mobile fixed white header -->
+  <header class="mobile-app-header" aria-label="Customer account header">
+    <button id="account-back-btn" class="mobile-app-header__back" type="button" aria-label="Go back">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <h2 id="account-header-title" class="mobile-app-header__title">My Account</h2>
+    <a class="mobile-app-header__action" href="customer-login.html?verify=new" title="Verify another bill">+ Bill</a>
+  </header>
+
   <main id="main">
-    <section class="page-hero">
+    <!-- Desktop Hero -->
+    <section class="page-hero desktop-account-hero">
       <div class="container">
         <p class="eyebrow">Customer account</p>
-        <h1>My AIG Technology account</h1>
-        <p>Your verified purchase unlocks warranty-linked service requests.</p>
+        <h1>My AIG Technology Account</h1>
+        <p>Manage your linked online orders, store invoices, downloads, and warranty service bookings.</p>
       </div>
     </section>
-    <section class="section">
-      <div class="container dashboard-grid">
-        <section class="panel">
-          <p class="eyebrow">Profile</p>
-          <h2>Verified customer</h2>
-          <p id="customer-phone-display">Checking account…</p>
-          <p id="purchase-source" class="purchase-meta"></p>
-          <a class="button button-secondary button-small" href="customer-login.html">Verify another purchase</a>
-        </section>
-        <section class="panel">
-          <p class="eyebrow">My purchase</p>
-          <h2>Purchase verification</h2>
-          <p id="purchase-status">Your verified purchase will appear here.</p>
-          <ul id="purchase-records" class="purchase-records"></ul>
-          <a class="button" href="services.html#service-enquiry">Request service</a>
-          <a class="button button-secondary" href="products.html">Browse products</a>
-        </section>
+
+    <section class="section account-dashboard-section">
+      <div class="container account-shell">
+        <!-- Overview Column (Always visible on Overview and Desktop) -->
+        <div class="account-overview" id="account-overview">
+          <!-- A. Customer Profile Card -->
+          <section class="account-profile-card" aria-label="Customer profile">
+            <div class="account-profile-card__top">
+              <div class="account-avatar" id="customer-avatar" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>
+              </div>
+              <div class="account-profile-card__info">
+                <span class="account-verified-pill">Verified Customer</span>
+                <h1 id="customer-phone-display">Loading profile…</h1>
+                <p id="customer-mobile-line" class="account-profile-card__meta">Registered mobile: Checking…</p>
+                <p id="customer-email-line" class="account-profile-card__meta"></p>
+                <p id="purchase-source" class="sr-only"></p>
+              </div>
+            </div>
+            <div class="account-profile-card__actions">
+              <a class="button button-secondary button-small" href="customer-login.html?verify=new">Verify another purchase</a>
+            </div>
+          </section>
+
+          <!-- B. Account Statistics -->
+          <section class="account-stats-grid" aria-label="Account statistics">
+            <button type="button" class="account-stat-card" data-open-orders="online">
+              <strong id="stat-online-orders">—</strong>
+              <span>Online Orders</span>
+            </button>
+            <button type="button" class="account-stat-card" data-open-orders="store">
+              <strong id="stat-store-invoices">—</strong>
+              <span>Store Invoices</span>
+            </button>
+            <button type="button" class="account-stat-card" data-open-orders="all">
+              <strong id="stat-total-linked">—</strong>
+              <span>Total Linked</span>
+            </button>
+          </section>
+
+          <!-- C. Account Services Menu -->
+          <section class="account-menu-card" aria-label="Account services">
+            <button type="button" class="account-menu-item" data-account-nav="orders">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M5 3h14v18l-2.3-1.5L14.3 21 12 19.5 9.7 21l-2.4-1.5L5 21V3Z"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Orders &amp; Tracking</strong>
+                <small>Online orders, live status, tracking &amp; GST invoices</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="account-menu-item" data-account-nav="services">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4l-6.6 6.6a1.4 1.4 0 0 0 2 2l6.6-6.6a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.2-2.2 2.5-2.1Z"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Service &amp; Repair Booking</strong>
+                <small>Diagnostics, repair bookings, upgrades &amp; status</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="account-menu-item" data-account-nav="support">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 13a8 8 0 0 1 16 0"/><path d="M4 13v4a2 2 0 0 0 2 2h2v-6H6a2 2 0 0 0-2 2Z"/><path d="M20 13v4a2 2 0 0 1-2 2h-2v-6h2a2 2 0 0 1 2 2Z"/><path d="M12 19v2h4"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Customer Support &amp; Contact</strong>
+                <small>Mon–Sat 9 AM–6 PM · Helpline &amp; WhatsApp</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="account-menu-item" data-account-nav="store">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Visit Ahmedabad Store</strong>
+                <small>Isanpur, Ahmedabad · Open Google Maps directions</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </button>
+          </section>
+
+          <!-- D. Additional Account Links -->
+          <section class="account-menu-card account-links-card" aria-label="Additional links">
+            <a class="account-menu-item" id="account-whatsapp-link" href="https://wa.me/918511693405" target="_blank" rel="noopener noreferrer">
+              <span class="account-menu-item__icon account-menu-item__icon--green" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 0 1-11.8 7L4 20l1.5-4.2A8 8 0 1 1 20 11.5Z"/><path d="M8.5 8c-.3.2-.6.5-.6 1 0 3.7 3 6.7 6.7 6.7.5 0 .8-.3 1-.6l.4-1-1.9-.9-.9.8a7 7 0 0 1-2.8-2.8l.8-.9-.9-1.9z"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Chat on WhatsApp</strong>
+                <small>+91 8511693405 · Instant support</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </a>
+
+            <a class="account-menu-item" href="https://www.instagram.com/aigtechnology/" target="_blank" rel="noopener noreferrer">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r=".9" fill="currentColor"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Follow on Instagram</strong>
+                <small>@aigtechnology</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </a>
+
+            <a class="account-menu-item" href="contact.html">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Contact AIG Technology</strong>
+                <small>Send an enquiry or upload an invoice</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </a>
+
+            <a class="account-menu-item" href="privacy-policy/">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.7-7 10-4-1.3-7-5.4-7-10V6l7-3Z"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Privacy Policy</strong>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </a>
+
+            <a class="account-menu-item" href="terms-and-conditions/">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M7 3h10l4 4v14H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M10 12h7"/><path d="M10 16h5"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Terms &amp; Conditions</strong>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </a>
+
+            <button type="button" id="mobile-logout-btn" class="account-menu-item account-menu-item--danger">
+              <span class="account-menu-item__icon account-menu-item__icon--danger" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Logout</strong>
+                <small>Sign out of your customer session</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </button>
+          </section>
+        </div>
+
+        <!-- Detail Sections Column (Orders, Services, Support, Store) -->
+        <div class="account-details" id="account-details">
+          <!-- Orders & Store Purchases Panel -->
+          <section class="panel account-detail-panel is-active" id="orders-panel" data-detail-section="orders">
+            <div class="account-panel-header">
+              <div>
+                <p class="eyebrow">Orders &amp; Purchases</p>
+                <h2>Orders &amp; Tracking</h2>
+                <p id="purchase-status">Loading your verified orders and store invoices…</p>
+              </div>
+              <div class="account-filter-pills" role="tablist" aria-label="Filter purchases">
+                <button type="button" class="filter-pill is-active" data-order-filter="all" role="tab" aria-selected="true">All</button>
+                <button type="button" class="filter-pill" data-order-filter="online" role="tab" aria-selected="false">Online Orders</button>
+                <button type="button" class="filter-pill" data-order-filter="store" role="tab" aria-selected="false">Store Invoices</button>
+              </div>
+            </div>
+            <ul id="purchase-records" class="purchase-records"></ul>
+          </section>
+
+          <!-- Service & Repair Booking Panel -->
+          <section class="panel account-detail-panel" id="services-panel" data-detail-section="services">
+            <div class="account-panel-header">
+              <div>
+                <p class="eyebrow">Technical Support</p>
+                <h2>Service &amp; Repair Booking</h2>
+                <p>Book computer diagnostics, repairs, or hardware upgrades for your verified purchases.</p>
+              </div>
+            </div>
+            <div class="account-service-actions">
+              <a class="button button-small" href="services.html#service-enquiry">Book Repair / Diagnostics</a>
+              <a class="button button-secondary button-small" href="services.html?category=Hardware%20Upgrade#service-enquiry">Request Hardware Upgrade</a>
+            </div>
+            <h3 class="account-subheading">Your Service Requests</h3>
+            <ul id="service-request-records" class="purchase-records">
+              <li class="purchase-record">Checking service booking history…</li>
+            </ul>
+          </section>
+
+          <!-- Customer Support & Contact Panel -->
+          <section class="panel account-detail-panel" id="support-panel" data-detail-section="support">
+            <p class="eyebrow">Helpdesk</p>
+            <h2>Customer Support &amp; Contact</h2>
+            <dl class="account-info-list">
+              <div><dt>Opening Hours</dt><dd>Monday to Saturday, 9:00 AM – 6:00 PM<br>Sunday: Closed</dd></div>
+              <div><dt>Customer Helpline</dt><dd><a href="tel:+918511693405">+91 8511693405</a></dd></div>
+              <div><dt>Support Email</dt><dd><a href="mailto:support@aigtechnology.in">support@aigtechnology.in</a></dd></div>
+              <div><dt>Sales Email</dt><dd><a href="mailto:aigtechnology1sell@gmail.com">aigtechnology1sell@gmail.com</a></dd></div>
+            </dl>
+            <div class="account-service-actions">
+              <a class="button button-whatsapp button-small" href="https://wa.me/918511693405" target="_blank" rel="noopener noreferrer">WhatsApp Support</a>
+              <a class="button button-secondary button-small" href="contact.html">Send Support Enquiry</a>
+            </div>
+          </section>
+
+          <!-- Visit Ahmedabad Store Panel -->
+          <section class="panel account-detail-panel" id="store-panel" data-detail-section="store">
+            <p class="eyebrow">Ahmedabad Store</p>
+            <h2>Visit AIG Technology</h2>
+            <p><strong>Location:</strong> Isanpur, Ahmedabad, Gujarat</p>
+            <p class="account-store-address">G6, Gayatri Complex, Near Jaymala AMTS Bus Stop, Jaymala Cross Road, Isanpur, Ahmedabad, Gujarat 382443, India</p>
+            <p><strong>Timings:</strong> Monday – Saturday, 9:00 AM – 6:00 PM</p>
+            <div class="account-service-actions">
+              <a class="button button-small" href="https://www.google.com/maps/search/?api=1&amp;query=G6%2C%20Gayatri%20Complex%2C%20Near%20Jaymala%20AMTS%20Bus%20Stop%2C%20Jaymala%20Cross%20Road%2C%20Isanpur%2C%20Ahmedabad%2C%20Gujarat%20382443%2C%20India" target="_blank" rel="noopener noreferrer">Open Google Maps Directions</a>
+              <a class="button button-secondary button-small" href="tel:+918511693405">Call Store</a>
+            </div>
+          </section>
+        </div>
       </div>
     </section>
   </main>
+
+  <!-- Tax Invoice / Receipt Preview Modal -->
+  <div id="invoice-modal" class="account-modal" hidden role="dialog" aria-modal="true" aria-labelledby="invoice-modal-title">
+    <div class="account-modal__backdrop" data-close-invoice></div>
+    <div class="account-modal__dialog">
+      <div class="account-modal__bar no-print">
+        <strong id="invoice-modal-title">Tax Invoice</strong>
+        <div class="account-modal__actions">
+          <button type="button" id="invoice-print-btn" class="button button-secondary button-small">Print / Save PDF</button>
+          <button type="button" id="invoice-download-btn" class="button button-small">Download</button>
+          <button type="button" class="account-modal__close" data-close-invoice aria-label="Close invoice">&times;</button>
+        </div>
+      </div>
+      <div id="invoice-modal-content" class="account-modal__body"></div>
+    </div>
+  </div>
+
   <footer class="site-footer">
     <div class="container">
       <div class="footer-bottom">© <span data-year></span> AIG TECHNOLOGY</div>
     </div>
   </footer>
-  <script type="module" src="assets/js/customer-account.js?v=20261127-sku"></script>
+
+  <script type="module" src="assets/js/customer-account.js?v=20261127-mobile-ui"></script>
 </body>
 </html>

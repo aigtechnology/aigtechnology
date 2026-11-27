@@ -2,15 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Purchase Verification | AIG Technology</title>
-  <meta name="description" content="Verify your AIG Technology purchase with your invoice or order number and registered mobile number to request warranty-linked service.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Customer Login | AIG Technology</title>
+  <meta name="description" content="Sign in or verify your AIG Technology purchase with your invoice or order number and registered mobile number to access orders, invoices, and warranty services.">
   <link rel="canonical" href="https://aigtechnology.in/customer-login.html">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/site.css?v=20261116-modern-ui">
+  <link rel="stylesheet" href="assets/css/site.css?v=20261127-mobile-ui">
 </head>
-<body>
+<body class="customer-auth-page customer-login-page">
   <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- Desktop header (preserved for desktop UI) -->
   <header class="site-header">
     <div class="container header-inner">
       <a class="brand" href="index.html" aria-label="AIG TECHNOLOGY home"><img src="assets/images/aig-technology-logo.jpeg" alt="AIG TECHNOLOGY"></a>
@@ -22,42 +24,121 @@
       </nav>
     </div>
   </header>
+
+  <!-- Mobile fixed white header -->
+  <header class="mobile-app-header" aria-label="Customer login header">
+    <button id="login-back-btn" class="mobile-app-header__back" type="button" aria-label="Go back">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <h2 class="mobile-app-header__title">Customer Login</h2>
+    <span class="mobile-app-header__spacer" aria-hidden="true"></span>
+  </header>
+
   <main id="main">
-    <section class="page-hero">
+    <!-- Desktop Hero (hidden on mobile in favor of compact intro card) -->
+    <section class="page-hero desktop-login-hero">
       <div class="container">
         <p class="eyebrow">Customer account</p>
-        <h1>Verify your purchase</h1>
-        <p>We identify your purchase from our records using the reference number and registered mobile number. If more than one record matches, only the matching purchases are shown after verification.</p>
+        <h1>Access Customer Account</h1>
+        <p>Existing website and store customers can access their purchases, warranties, and orders using their invoice or order reference, registered mobile number, or linked Google account.</p>
       </div>
     </section>
-    <section class="section">
-      <div class="container content-narrow">
-        <form id="purchase-verify-form" class="form-panel" novalidate>
-          <h2>Purchase details</h2>
-          <button id="google-login-button" class="button button-secondary" type="button">Continue with Google</button>
-          <p class="notice">Google login is optional. If this is your first login, verify one purchase below to securely link your account.</p>
-          <p class="notice">For an online order, use the order ID from your confirmation page and the mobile number you entered at checkout.</p>
-          <div class="field">
-            <label for="invoice-number">Invoice / order number *</label>
-            <input id="invoice-number" name="invoiceNumber" maxlength="120" autocomplete="off" required placeholder="Invoice number, e.g. INV-1001">
+
+    <section class="section customer-login-section">
+      <div class="container content-narrow mobile-login-container">
+        <!-- Mobile Introduction Banner -->
+        <div class="login-intro" aria-labelledby="mobile-login-heading">
+          <div class="login-intro__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.6-3 8.7-7 10-4-1.3-7-5.4-7-10V6l7-3Z"/><path d="m9.5 12 1.8 1.8 3.6-3.8"/></svg>
           </div>
-          <div class="field">
-            <label for="registered-mobile">Registered mobile number *</label>
-            <input id="registered-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel" maxlength="10" required placeholder="10-digit mobile number">
-            <small>The 10-digit number given to us at the time of purchase.</small>
+          <div>
+            <h1 id="mobile-login-heading">Access Customer Account</h1>
+            <p>Existing website and store customers can access their purchases, warranties, and orders.</p>
           </div>
-          <button class="button" type="submit">Verify purchase</button>
+        </div>
+
+        <!-- Already signed in banner when customer visits login while authenticated -->
+        <div id="already-logged-in-banner" class="login-session-banner" hidden>
+          <div>
+            <strong>You are already signed in</strong>
+            <p id="already-logged-in-text">Open your customer dashboard or verify an additional purchase below.</p>
+          </div>
+          <a id="continue-account-link" class="button button-small" href="customer-account.html">Open Account</a>
+        </div>
+
+        <!-- Purchase Verification Card -->
+        <form id="purchase-verify-form" class="form-panel login-card" novalidate>
+          <div class="login-card__head">
+            <h2>Purchase Verification</h2>
+            <p>Enter your bill reference and registered 10-digit mobile number to unlock your account.</p>
+          </div>
+
+          <div class="field">
+            <label for="invoice-type">Purchase Source</label>
+            <select id="invoice-type" name="invoiceType">
+              <option value="">All Purchases (Auto Detect)</option>
+              <option value="ONLINE">Online Orders</option>
+              <option value="STORE">Store Purchases</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="invoice-number">Invoice / Order Number *</label>
+            <input id="invoice-number" name="invoiceNumber" maxlength="120" autocomplete="off" required placeholder="e.g. INV-1001, 10, or Order ID">
+          </div>
+
+          <div class="field">
+            <label for="registered-mobile">Registered Mobile Number *</label>
+            <input id="registered-mobile" name="mobile" type="tel" inputmode="numeric" autocomplete="tel-national" maxlength="10" required placeholder="10-digit mobile number">
+            <small>The 10-digit number registered with that purchase.</small>
+          </div>
+
+          <button id="verify-submit-button" class="button login-card__submit" type="submit">
+            <span class="login-card__btn-label">Verify &amp; Open Account</span>
+          </button>
+
           <p id="purchase-verify-status" class="form-status" role="status" aria-live="polite"></p>
+
+          <div class="login-divider" role="separator"><span>or continue with Google</span></div>
+
+          <button id="google-login-button" class="button button-google" type="button">
+            <svg class="google-logo" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3.01h3.88c2.27-2.09 3.54-5.18 3.54-8.88Z"/>
+              <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.9l-3.88-3.01c-1.07.72-2.44 1.15-4.05 1.15-3.12 0-5.76-2.1-6.71-4.93H1.28v3.1A12 12 0 0 0 12 24Z"/>
+              <path fill="#FBBC05" d="M5.29 14.31A7.2 7.2 0 0 1 4.91 12c0-.8.14-1.58.38-2.31V6.59H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.41l4.01-3.1Z"/>
+              <path fill="#EA4335" d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.59l4.01 3.1C6.24 6.86 8.88 4.75 12 4.75Z"/>
+            </svg>
+            <span>Continue with Google</span>
+          </button>
+          <p class="login-google-note">Google login is optional. First-time Google users can verify one purchase above to link their account.</p>
         </form>
-        <p class="notice notice-warning">Cannot verify your purchase? Send the invoice copy to our service department from the <a href="contact.html">contact page</a> and we will confirm it manually.</p>
+
+        <!-- Clickable Help Section -->
+        <div class="login-help-card" role="region" aria-label="Customer login help">
+          <div class="login-help-card__body">
+            <span class="login-help-card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.6-2.3 2-2.3 3.4"/><circle cx="12" cy="17" r=".7" fill="currentColor"/></svg>
+            </span>
+            <div>
+              <p>Need help finding your purchase reference? Check your printed receipt or email, or <a href="contact.html">contact store support</a>.</p>
+              <div class="login-help-card__actions">
+                <a href="tel:+918511693405">Call +91 8511693405</a>
+                <a href="https://wa.me/918511693405" target="_blank" rel="noopener noreferrer">WhatsApp Support</a>
+                <a href="contact.html">Contact Form</a>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
+
   <footer class="site-footer">
     <div class="container">
       <div class="footer-bottom">© <span data-year></span> AIG TECHNOLOGY</div>
     </div>
   </footer>
-  <script type="module" src="assets/js/customer-login.js?v=20261117-google-auth-1"></script>
+
+  <script type="module" src="assets/js/customer-login.js?v=20261127-mobile-ui"></script>
 </body>
 </html>

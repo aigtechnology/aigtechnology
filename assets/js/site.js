@@ -1,6 +1,7 @@
 import { getProductById, getProducts, getPublicSettings, submitEnquiry } from "./firestore.js?v=20261025-retailer";
-import { backendRequest, fetchBackendProduct, fetchBackendProducts } from "./backend-api.js?v=20261127-gst";
+import { backendRequest, fetchBackendProduct, fetchBackendProducts } from "./backend-api.js?v=20261127-sku";
 import { formatInr, resolveProductGst } from "./gst-pricing.js?v=20261127-gst";
+import { resolveConfigurationSku } from "./sku-generator.js?v=20261127-sku";
 import { uploadProductImage } from "./cloudinary.js";
 import { isFirebaseConfigured } from "./firebase-client.js";
 import { businessContactConfig } from "./firebase-config.js";
@@ -402,7 +403,7 @@ function cartButton(product) {
 
 function upgradeOptions(product) {
   const source = product.upgradeOptions && typeof product.upgradeOptions === "object" ? product.upgradeOptions : {};
-  return Object.fromEntries(["ram", "hdd", "ssd", "combined", "colour"].map(type => [type,
+  return Object.fromEntries(["processor", "ram", "hdd", "ssd", "combined", "colour"].map(type => [type,
     Array.isArray(source[type]) ? source[type].filter(option => option && option.id && option.label && option.available !== false && (type !== "colour" || option.stock == null || Number(option.stock) > 0)) : []
   ]));
 }
@@ -419,8 +420,14 @@ function productConfigurator(product) {
   const select = (type, label) => options[type].length ? type === "colour"
     ? `<div class="configurator-field colour-configurator-field"><span>${label}</span><select class="visually-hidden" data-upgrade-select="colour"><option value="">Keep current</option>${options.colour.map(option => `<option value="${escapeHtml(option.id)}" data-price="${escapeHtml(option.price || 0)}">${escapeHtml(option.label)}</option>`).join("")}</select><div class="colour-swatches" role="group" aria-label="Choose product colour">${options.colour.map(option => `<button type="button" class="colour-swatch" data-colour-option="${escapeHtml(option.id)}" style="--swatch:${escapeHtml(option.colour || "#d9e2ec")}" aria-label="${escapeHtml(option.label)}${Number(option.price || 0) ? `, add ${formatPrice(option.price)}` : ""}"><span class="colour-swatch__dot" aria-hidden="true"></span><span>${escapeHtml(option.label)}</span>${Number(option.price || 0) ? `<small>+${escapeHtml(formatPrice(option.price))}</small>` : ""}</button>`).join("")}</div></div>`
     : `<label class="configurator-field"><span>${label}</span><select data-upgrade-select="${type}"><option value="">Keep current &mdash; ${escapeHtml(installed(type))}</option>${options[type].map(option => `<option value="${escapeHtml(option.id)}" data-price="${escapeHtml(option.price || 0)}">${escapeHtml(option.label)}${Number(option.price || 0) ? ` (+${escapeHtml(formatPrice(option.price))})` : " (Included)"}</option>`).join("")}</select></label>` : "";
-  const currentRows = [["RAM", installed("ram")], ["HDD", installed("hdd")], ["SSD", installed("ssd")], ["Colour", options.colour.find(option => option.default)?.label || options.colour[0]?.label || "Original"]].filter(([label, value]) => label === "Colour" ? options.colour.length : value !== "Not installed" || options.ram.length || options.hdd.length || options.ssd.length);
-  return `<section class="product-configurator" data-product-configurator><h2>Customize Your Configuration</h2><div class="configurator-current"><h3>Your current configuration</h3><dl class="configurator-current__list">${currentRows.map(([label, value]) => `<dt>${label}</dt><dd data-configurator-value="${label.toLowerCase()}">${escapeHtml(value)}</dd>`).join("")}</dl></div><p class="configurator-help">Choose an enabled upgrade below. Your current configuration is always kept at no extra charge.</p><h3 class="configurator-section-title">Upgrade your configuration</h3><div class="configurator-grid">${select("ram", "RAM")}${select("hdd", "HDD")}${select("ssd", "SSD")}${select("combined", "RAM + SSD package")}${select("colour", "Colour")}</div><div class="configurator-summary" data-configurator-summary>Base price: ${escapeHtml(formatPrice(product.price))}</div><button class="button button-secondary button-small" type="button" data-configurator-reset>Reset to default</button></section>`;
+  const currentRows = [
+    ["Processor", installed("processor")],
+    ["RAM", installed("ram")],
+    ["HDD", installed("hdd")],
+    ["SSD", installed("ssd")],
+    ["Colour", options.colour.find(option => option.default)?.label || options.colour[0]?.label || "Original"]
+  ].filter(([label, value]) => label === "Colour" ? options.colour.length : value !== "Not installed" || options[label.toLowerCase()]?.length);
+  return `<section class="product-configurator" data-product-configurator><h2>Customize Your Configuration</h2><div class="configurator-current"><h3>Your current configuration</h3><dl class="configurator-current__list">${currentRows.map(([label, value]) => `<dt>${label}</dt><dd data-configurator-value="${label.toLowerCase()}">${escapeHtml(value)}</dd>`).join("")}<dt>SKU</dt><dd><span class="sku-badge" data-configurator-sku>${escapeHtml(product.sku || "")}</span></dd></dl></div><p class="configurator-help">Choose an enabled upgrade below. Your current configuration is always kept at no extra charge.</p><h3 class="configurator-section-title">Upgrade your configuration</h3><div class="configurator-grid">${select("processor", "Processor")}${select("ram", "RAM")}${select("hdd", "HDD")}${select("ssd", "SSD")}${select("combined", "RAM + SSD package")}${select("colour", "Colour")}</div><div class="configurator-summary" data-configurator-summary>Base price: ${escapeHtml(formatPrice(product.price))}</div><button class="button button-secondary button-small" type="button" data-configurator-reset>Reset to default</button></section>`;
 }
 
 function setupProductConfigurator(root, product) {
@@ -435,11 +442,11 @@ function setupProductConfigurator(root, product) {
   const configuredLabel = option => option?.label || option?.id || "Not installed";
   const update = () => {
     const combined = selects.find(select => select.dataset.upgradeSelect === "combined");
-    if (combined?.value) selects.filter(select => select !== combined).forEach(select => { select.value = ""; select.disabled = true; });
+    if (combined?.value) selects.filter(select => select !== combined && select.dataset.upgradeSelect !== "processor" && select.dataset.upgradeSelect !== "colour").forEach(select => { select.value = ""; select.disabled = true; });
     else selects.forEach(select => { if (select !== combined) select.disabled = false; });
     const chosen = selects.filter(select => select.value).map(select => ({ type: select.dataset.upgradeSelect, id: select.value, label: select.selectedOptions[0].textContent.replace(/\s*\([^)]*\)$/, ""), price: Number(select.selectedOptions[0].dataset.price || 0) }));
     const extra = chosen.reduce((sum, option) => sum + option.price, 0);
-    const selectedValues = { ram: installed("ram"), hdd: installed("hdd"), ssd: installed("ssd"), colour: options.colour.find(option => option.default)?.label || options.colour[0]?.label || "Original" };
+    const selectedValues = { processor: installed("processor"), ram: installed("ram"), hdd: installed("hdd"), ssd: installed("ssd"), colour: options.colour.find(option => option.default)?.label || options.colour[0]?.label || "Original" };
     chosen.forEach(option => {
       const source = (options[option.type] || []).find(entry => entry.id === option.id);
       if (option.type === "combined") {
@@ -453,17 +460,22 @@ function setupProductConfigurator(root, product) {
       const target = panel.querySelector(`[data-configurator-value="${type}"]`);
       if (target) target.textContent = value;
     });
-    const gst = resolveProductGst(product, extra);
-    const summary = panel.querySelector("[data-configurator-summary]");
-    summary.innerHTML = `<strong>Final price (incl. GST): ${escapeHtml(formatInr(gst.finalPrice, { exactDecimals: true }))}</strong><span>Base: ${escapeHtml(formatInr(gst.basePrice, { exactDecimals: true }))} + GST (${escapeHtml(String(gst.gstRate))}%): ${escapeHtml(formatInr(gst.gstAmount, { exactDecimals: true }))}</span>${chosen.length ? `<span>Upgrades: ${chosen.map(option => `${escapeHtml(option.label)} (+${escapeHtml(formatPrice(option.price))})`).join(" &middot; ")}</span>` : "<span>No upgrade selected</span>"}`;
-    const detailBreakdown = root.querySelector("[data-product-price-breakdown]");
-    if (detailBreakdown) {
-      detailBreakdown.outerHTML = renderDetailPriceBreakdownHtml(product, extra);
-    }
     const selectedColour = chosen.find(option => option.type === "colour");
     const colourSource = selectedColour ? options.colour.find(option => option.id === selectedColour.id) : options.colour.find(option => option.default) || options.colour[0];
     const configuration = Object.fromEntries(chosen.map(option => [option.type, option.id]));
     if (colourSource?.id && !configuration.colour) configuration.colour = colourSource.id;
+    const activeSku = resolveConfigurationSku(product, configuration);
+    const configSkuEl = panel.querySelector("[data-configurator-sku]");
+    if (configSkuEl) configSkuEl.textContent = activeSku;
+    const headerSkuEl = root.querySelector("[data-product-sku]");
+    if (headerSkuEl) headerSkuEl.textContent = `SKU ${activeSku}`;
+    const gst = resolveProductGst(product, extra);
+    const summary = panel.querySelector("[data-configurator-summary]");
+    summary.innerHTML = `<strong>Final price (incl. GST): ${escapeHtml(formatInr(gst.finalPrice, { exactDecimals: true }))}</strong><span>Base: ${escapeHtml(formatInr(gst.basePrice, { exactDecimals: true }))} + GST (${escapeHtml(String(gst.gstRate))}%): ${escapeHtml(formatInr(gst.gstAmount, { exactDecimals: true }))} · SKU: <code>${escapeHtml(activeSku)}</code></span>${chosen.length ? `<span>Upgrades: ${chosen.map(option => `${escapeHtml(option.label)} (+${escapeHtml(formatPrice(option.price))})`).join(" &middot; ")}</span>` : "<span>No upgrade selected</span>"}`;
+    const detailBreakdown = root.querySelector("[data-product-price-breakdown]");
+    if (detailBreakdown) {
+      detailBreakdown.outerHTML = renderDetailPriceBreakdownHtml(product, extra);
+    }
     panel.querySelectorAll("[data-colour-option]").forEach(button => button.classList.toggle("is-selected", button.dataset.colourOption === configuration.colour));
     if (colourSource?.image) {
       const main = root.querySelector("[data-gallery-main]");
@@ -473,6 +485,7 @@ function setupProductConfigurator(root, product) {
     const colourTarget = panel.querySelector('[data-configurator-value="colour"]');
     if (colourTarget) colourTarget.textContent = selectedValues.colour;
     panel.dataset.selectedImage = colourSource?.image || image;
+    panel.dataset.selectedSku = activeSku;
     panel.dataset.configuration = JSON.stringify(configuration);
   };
   selects.forEach(select => select.addEventListener("change", update));
@@ -486,7 +499,7 @@ function setupProductConfigurator(root, product) {
   panel.querySelector("[data-configurator-reset]")?.addEventListener("click", () => { selects.forEach(select => { select.value = ""; select.disabled = false; }); update(); });
   root.querySelectorAll("[data-configured-add], [data-configured-buy]").forEach(button => button.addEventListener("click", () => {
     try {
-      addCartItem({ sku: product.sku, name: product.name, image: panel.dataset.selectedImage || image, configuration: JSON.parse(panel.dataset.configuration || "{}") });
+      addCartItem({ sku: product.sku, displaySku: panel.dataset.selectedSku || product.sku, name: product.name, image: panel.dataset.selectedImage || image, configuration: JSON.parse(panel.dataset.configuration || "{}") });
       if (button.hasAttribute("data-configured-buy")) window.location.href = "checkout.html";
       else button.textContent = "Added to cart";
     } catch (error) { button.textContent = error.message; }
@@ -571,7 +584,7 @@ function productCard(product) {
   const whatsappUrl = productWhatsAppUrl(product);
   return `<article class="product-card">
     <a class="product-image-wrap" href="product.html?id=${encodeURIComponent(product.id)}" aria-label="View ${escapeHtml(product.name)}">
-      ${image ? `<img class="product-card__image" data-product-image src="${escapeHtml(image)}" alt="${escapeHtml(imageAlt || product.name)}" loading="lazy">` : `<span class="product-placeholder" role="img" aria-label="Product image not provided for ${escapeHtml(product.name)}">Product image not provided</span>`}
+      ${image ? `<img class="product-image product-card__image" data-product-image src="${escapeHtml(image)}" alt="${escapeHtml(imageAlt || product.name)}" loading="lazy">` : `<span class="product-placeholder" role="img" aria-label="Product image not provided for ${escapeHtml(product.name)}">Product image not provided</span>`}
     </a>
     <div class="product-body">
       <div class="product-badges"><span class="badge">${escapeHtml(product.condition || "Condition to be confirmed")}</span>${product.featured ? '<span class="badge badge-featured">Featured</span>' : ""}</div>
@@ -810,13 +823,13 @@ async function initProductDetails() {
       : [];
     target.innerHTML = `<div class="detail-layout">
       <div class="detail-gallery">
-        <div class="detail-photo">${images.length ? `<img data-product-image data-gallery-main src="${escapeHtml(images[0].url)}" alt="${escapeHtml(images[0].alt)}">` : `<span class="product-placeholder">Product image not provided</span>`}</div>
-        ${images.length > 1 ? `<div class="detail-thumbnails" aria-label="More product images">${images.map((image, index) => `<button class="detail-thumbnail${index === 0 ? " is-selected" : ""}" type="button" data-gallery-index="${index}" aria-label="View image ${index + 1} of ${images.length}" aria-pressed="${index === 0}"><img data-product-image src="${escapeHtml(image.url)}" alt=""></button>`).join("")}</div>` : ""}
+        <div class="detail-photo">${images.length ? `<img class="product-image" data-product-image data-gallery-main src="${escapeHtml(images[0].url)}" alt="${escapeHtml(images[0].alt)}">` : `<span class="product-placeholder">Product image not provided</span>`}</div>
+        ${images.length > 1 ? `<div class="detail-thumbnails" aria-label="More product images">${images.map((image, index) => `<button class="detail-thumbnail${index === 0 ? " is-selected" : ""}" type="button" data-gallery-index="${index}" aria-label="View image ${index + 1} of ${images.length}" aria-pressed="${index === 0}"><img class="product-image" data-product-image src="${escapeHtml(image.url)}" alt=""></button>`).join("")}</div>` : ""}
       </div>
       <div>
         <span class="badge">${escapeHtml(product.condition || "Condition to be confirmed")}</span>
         <h1>${escapeHtml(product.name)}</h1>
-        <p class="product-meta">${[product.brand, product.model, product.sku ? `SKU ${product.sku}` : ""].filter(Boolean).map(escapeHtml).join(" · ")}</p>
+        <p class="product-meta">${[product.brand, product.model].filter(Boolean).map(escapeHtml).join(" · ")}${product.sku ? ` · <span data-product-sku>SKU ${escapeHtml(product.sku)}</span>` : ""}</p>
         ${renderDetailPriceBreakdownHtml(product)}
         ${specifications.length ? `<h2>Specifications</h2><dl class="spec-list">${specifications.map(([key, value]) => `<dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>` : ""}
         ${productConfigurator(product)}

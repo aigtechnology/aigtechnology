@@ -1,12 +1,13 @@
 import { login, logout, watchAdmin } from "./auth.js";
 import { auth } from "./firebase-client.js";
-import { archiveCatalogProduct, saveCatalogProduct } from "./backend-api.js?v=20261127-gst";
+import { archiveCatalogProduct, generateCatalogSku, saveCatalogProduct } from "./backend-api.js?v=20261127-sku";
 import { validateCatalogImport } from "./catalog-import.js?v=20261107-safe-catalog";
 import {
   adminListCatalogProductsForImport, adminListEnquiries, adminListProducts, readAdminSettings, removeEnquiry,
   removeProduct, saveProduct, savePublicSettings, updateEnquiry, updateProductCheckoutFields
 } from "./firestore.js?v=20261107-safe-catalog";
 import { formatInr, resolveProductGst, round2 } from "./gst-pricing.js?v=20261127-gst";
+import { generateProductSku, resolveConfigurationSku } from "./sku-generator.js?v=20261127-sku";
 import { uploadHomepageMedia, uploadProductImage } from "./cloudinary.js";
 
 const $ = selector => document.querySelector(selector);
@@ -179,7 +180,7 @@ function productFormData(form) {
   return {
     name: value("name"), slug: value("slug"), brand: value("brand"), model: value("model"),
     category: value("category"), sku: value("sku"), description: value("description"),
-    specifications, upgradeOptions: { ram: readUpgradeOptions("ram"), hdd: readUpgradeOptions("hdd"), ssd: readUpgradeOptions("ssd"), combined: readUpgradeOptions("combined", true), colour: readColourOptions() }, condition: value("condition"),
+    specifications, upgradeOptions: { processor: readUpgradeOptions("processor"), ram: readUpgradeOptions("ram"), hdd: readUpgradeOptions("hdd"), ssd: readUpgradeOptions("ssd"), combined: readUpgradeOptions("combined", true), colour: readColourOptions() }, condition: value("condition"),
     price: computed ? computed.finalPrice : null,
     finalPrice: computed ? computed.finalPrice : null,
     basePrice: computed ? computed.basePrice : null,
@@ -283,12 +284,12 @@ function ensureUpgradeFields(form) {
   const panel = document.createElement("div");
   panel.dataset.upgradeFields = "true";
   panel.className = "field full";
-  panel.innerHTML = `<h3>Specifications and hardware upgrades</h3><p><small>Choose the product specifications, then use Add option to create customer-facing upgrade dropdowns. Prices are additional to the base product price.</small></p><div class="form-grid"><div class="field"><label>Processor</label><input name="processorSpec" list="processor-values"><datalist id="processor-values"><option>Intel Core i5 6th Gen</option><option>Intel Core i7 8th Gen</option><option>AMD Ryzen 5</option></datalist></div><div class="field"><label>RAM</label><select name="ramSpec"><option value="">Not specified</option><option>4GB DDR3</option><option>8GB DDR3</option><option>8GB DDR4</option><option>16GB DDR4</option><option>32GB DDR4</option></select></div><div class="field"><label>HDD</label><select name="hddSpec"><option value="">Not specified</option><option>250GB HDD</option><option>320GB HDD</option><option>500GB HDD</option><option>1TB HDD</option><option>2TB HDD</option></select></div><div class="field"><label>SSD</label><select name="ssdSpec"><option value="">Not specified</option><option>128GB SSD</option><option>256GB SSD</option><option>512GB SSD</option><option>1TB SSD</option></select></div></div><div class="upgrade-editor-grid"><div data-upgrade-editor="ram"><h4>RAM upgrade options</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="ram">+ Add RAM option</button></div><div data-upgrade-editor="hdd"><h4>HDD upgrade options</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="hdd">+ Add HDD option</button></div><div data-upgrade-editor="ssd"><h4>SSD upgrade options</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="ssd">+ Add SSD option</button></div><div data-upgrade-editor="combined"><h4>RAM + SSD packages</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="combined">+ Add package</button></div><div data-upgrade-editor="colour"><h4>Product colour options</h4><p><small>Optional. Upload a separate Cloudinary image for each colour when needed.</small></p><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="colour">+ Add colour</button></div></div>`;
+  panel.innerHTML = `<h3>Specifications and hardware upgrades</h3><p><small>Choose the product specifications, then use Add option to create customer-facing upgrade dropdowns. Prices are additional to the base product price.</small></p><div class="form-grid"><div class="field"><label>Processor</label><input name="processorSpec" list="processor-values"><datalist id="processor-values"><option>Intel Core i5 6th Gen</option><option>Intel Core i7 8th Gen</option><option>AMD Ryzen 5</option><option>AMD A8</option></datalist></div><div class="field"><label>RAM</label><select name="ramSpec"><option value="">Not specified</option><option>4GB DDR3</option><option>8GB DDR3</option><option>8GB DDR4</option><option>16GB DDR4</option><option>32GB DDR4</option></select></div><div class="field"><label>HDD</label><select name="hddSpec"><option value="">Not specified</option><option>250GB HDD</option><option>320GB HDD</option><option>500GB HDD</option><option>1TB HDD</option><option>2TB HDD</option></select></div><div class="field"><label>SSD</label><select name="ssdSpec"><option value="">Not specified</option><option>128GB SSD</option><option>256GB SSD</option><option>512GB SSD</option><option>1TB SSD</option></select></div></div><div class="upgrade-editor-grid"><div data-upgrade-editor="processor"><h4>Processor upgrade options</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="processor">+ Add Processor option</button></div><div data-upgrade-editor="ram"><h4>RAM upgrade options</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="ram">+ Add RAM option</button></div><div data-upgrade-editor="hdd"><h4>HDD upgrade options</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="hdd">+ Add HDD option</button></div><div data-upgrade-editor="ssd"><h4>SSD upgrade options</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="ssd">+ Add SSD option</button></div><div data-upgrade-editor="combined"><h4>RAM + SSD packages</h4><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="combined">+ Add package</button></div><div data-upgrade-editor="colour"><h4>Product colour options</h4><p><small>Optional. Upload a separate Cloudinary image for each colour when needed.</small></p><div data-upgrade-rows></div><button class="button button-secondary button-small" type="button" data-add-upgrade="colour">+ Add colour</button></div></div><div id="admin-variant-preview" class="admin-variant-preview" hidden></div>`;
   form.querySelector("[name=specifications]")?.closest(".field")?.insertAdjacentElement("beforebegin", panel);
   panel.querySelector("h3").textContent = "Default installed specifications";
   panel.querySelector("h3")?.insertAdjacentHTML("afterend", "<p><small>These fields describe what is already installed. They do not add an upgrade charge.</small></p>");
   panel.querySelector(".upgrade-editor-grid")?.insertAdjacentHTML("beforebegin", "<h3 class=\"upgrade-section-heading\">Customer upgrade options</h3>");
-  const choices = { ram: ["4GB DDR3", "8GB DDR3", "8GB DDR4", "16GB DDR4", "32GB DDR4"], hdd: ["250GB HDD", "320GB HDD", "500GB HDD", "1TB HDD", "2TB HDD"], ssd: ["128GB SSD", "256GB SSD", "512GB SSD", "1TB SSD"] };
+  const choices = { processor: ["Intel Core i3", "Intel Core i5", "Intel Core i7", "AMD Ryzen 5", "AMD Ryzen 7"], ram: ["4GB DDR3", "8GB DDR3", "8GB DDR4", "16GB DDR4", "32GB DDR4"], hdd: ["250GB HDD", "320GB HDD", "500GB HDD", "1TB HDD", "2TB HDD"], ssd: ["128GB SSD", "256GB SSD", "512GB SSD", "1TB SSD"] };
   panel.insertAdjacentHTML("beforeend", Object.entries(choices).map(([type, values]) => `<datalist id="upgrade-${type}-values">${values.map(value => `<option value="${escapeHtml(value)}">`).join("")}</datalist>`).join(""));
   const addRow = (type, data = {}) => {
     const combined = type === "combined";
@@ -323,7 +324,181 @@ function fillUpgradeFields(form, product) {
   const specs = product.specifications || {};
   for (const [label, field] of [["Processor", "processorSpec"], ["RAM", "ramSpec"], ["HDD", "hddSpec"], ["SSD", "ssdSpec"]]) if (form.elements[field]) form.elements[field].value = specs[label] || "";
   form.querySelectorAll("[data-upgrade-rows]").forEach(rows => { rows.innerHTML = ""; });
-  for (const type of ["ram", "hdd", "ssd", "combined", "colour"]) for (const option of (product.upgradeOptions?.[type] || [])) form.querySelector("[data-upgrade-fields]")._addUpgradeRow(type, option);
+  for (const type of ["processor", "ram", "hdd", "ssd", "combined", "colour"]) for (const option of (product.upgradeOptions?.[type] || [])) form.querySelector("[data-upgrade-fields]")._addUpgradeRow(type, option);
+  form._renderVariantPreview?.();
+}
+
+function setupAdminImagePreview(form) {
+  if (!form || form._renderImagePreview) return;
+  const preview = $("#product-image-preview");
+  const fileInput = $("#product-image-file");
+  const urlsField = form.elements.images;
+  if (!preview || !urlsField) return;
+  let objectUrls = [];
+
+  const render = () => {
+    objectUrls.forEach(url => URL.revokeObjectURL(url));
+    objectUrls = [];
+    const cards = [];
+    const lines = urlsField.value.split("\n").map(line => line.trim()).filter(Boolean);
+    for (const line of lines) {
+      const [url, alt = "Saved product image"] = line.split("|").map(part => part.trim());
+      if (/^https:\/\//i.test(url)) {
+        cards.push(`<div class="admin-image-preview-card"><div class="admin-image-preview-frame"><img class="product-image" src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy"></div><small title="${escapeHtml(alt)}">${escapeHtml(alt || "Saved image")}</small></div>`);
+      }
+    }
+    const files = [...(fileInput?.files || [])];
+    for (const file of files) {
+      const blobUrl = URL.createObjectURL(file);
+      objectUrls.push(blobUrl);
+      cards.push(`<div class="admin-image-preview-card"><div class="admin-image-preview-frame"><img class="product-image" src="${escapeHtml(blobUrl)}" alt="${escapeHtml(file.name)}"></div><small title="${escapeHtml(file.name)}">Pending upload: ${escapeHtml(file.name)}</small></div>`);
+    }
+    preview.innerHTML = cards.join("");
+  };
+
+  urlsField.addEventListener("input", render);
+  fileInput?.addEventListener("change", render);
+  form._renderImagePreview = render;
+  render();
+}
+
+function setupAdminSkuAndVariants(form, getProductsList) {
+  if (!form || form._syncSkuPreview) return;
+  const skuInput = form.elements.sku;
+  const generateBtn = $("#generate-sku-btn");
+  const copyBtn = $("#copy-sku-btn");
+  const variantBox = $("#admin-variant-preview");
+  if (!skuInput) return;
+
+  const currentExistingSkus = () => {
+    const editingId = form.elements.productId?.value || "";
+    return (getProductsList() || [])
+      .filter(p => p.id !== editingId && p.sku)
+      .map(p => p.sku);
+  };
+
+  const buildLocalSku = () => generateProductSku({
+    name: form.elements.name?.value.trim() || "",
+    category: form.elements.category?.value.trim() || "",
+    brand: form.elements.brand?.value.trim() || "",
+    model: form.elements.model?.value.trim() || "",
+    processor: form.elements.processorSpec?.value.trim() || "",
+    ram: form.elements.ramSpec?.value.trim() || "",
+    ssd: form.elements.ssdSpec?.value.trim() || "",
+    hdd: form.elements.hddSpec?.value.trim() || ""
+  }, currentExistingSkus());
+
+  const renderVariantPreview = () => {
+    if (!variantBox) return;
+    const baseSku = skuInput.value.trim() || buildLocalSku();
+    const productSnap = {
+      name: form.elements.name?.value.trim() || "",
+      category: form.elements.category?.value.trim() || "",
+      brand: form.elements.brand?.value.trim() || "",
+      model: form.elements.model?.value.trim() || "",
+      sku: baseSku,
+      price: form.elements.price?.value ? Number(form.elements.price.value) : 0,
+      basePrice: form.elements.basePrice?.value ? Number(form.elements.basePrice.value) : null,
+      gstEnabled: form.elements.gstEnabled?.checked !== false,
+      gstType: form.elements.gstType?.value || "include",
+      gstRate: form.elements.gstRate?.value ? Number(form.elements.gstRate.value) : 18,
+      specifications: {
+        Processor: form.elements.processorSpec?.value.trim() || "",
+        RAM: form.elements.ramSpec?.value.trim() || "",
+        SSD: form.elements.ssdSpec?.value.trim() || "",
+        HDD: form.elements.hddSpec?.value.trim() || ""
+      },
+      upgradeOptions: {}
+    };
+    const rows = [];
+    for (const type of ["processor", "ram", "hdd", "ssd", "combined", "colour"]) {
+      const entries = [...form.querySelectorAll(`[data-upgrade-editor="${type}"] [data-upgrade-row]`)].map((row, idx) => {
+        const get = name => row.querySelector(`[data-upgrade-field="${name}"]`)?.value.trim() || "";
+        const label = type === "combined" ? `${get("ram")} + ${get("ssd")}` : get("label");
+        const id = get("id") || `${type}-${idx}`;
+        const price = Number(get("price") || 0);
+        return label ? { id, label, ram: get("ram"), ssd: get("ssd"), price } : null;
+      }).filter(Boolean);
+      productSnap.upgradeOptions[type] = entries;
+      for (const opt of entries) {
+        const cfg = { [type]: opt.id };
+        const variantSku = resolveConfigurationSku(productSnap, cfg);
+        const gst = resolveProductGst(productSnap, opt.price);
+        rows.push(`<tr><td>${escapeHtml(type.toUpperCase())}: ${escapeHtml(opt.label)}</td><td><span class="sku-badge">${escapeHtml(variantSku)}</span></td><td>${escapeHtml(formatInr(gst.finalPrice, { exactDecimals: true }))}</td></tr>`);
+      }
+    }
+    if (!rows.length) {
+      variantBox.hidden = true;
+      variantBox.innerHTML = "";
+      return;
+    }
+    variantBox.hidden = false;
+    variantBox.innerHTML = `<strong>Generated Upgrade Variant SKUs</strong><table><thead><tr><th>Upgrade Option</th><th>Dynamic Variant SKU</th><th>Final Price (incl. GST)</th></tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  };
+
+  const syncSkuIfAuto = () => {
+    if (!form.elements.productId?.value && skuInput.dataset.manualSku !== "true") {
+      skuInput.value = buildLocalSku();
+    }
+    renderVariantPreview();
+  };
+
+  skuInput.addEventListener("input", () => {
+    skuInput.dataset.manualSku = skuInput.value.trim() ? "true" : "false";
+    renderVariantPreview();
+  });
+
+  ["name", "category", "brand", "model", "processorSpec", "ramSpec", "hddSpec", "ssdSpec", "price", "basePrice", "gstRate", "gstType", "gstEnabled"].forEach(fieldName => {
+    form.elements[fieldName]?.addEventListener("input", syncSkuIfAuto);
+    form.elements[fieldName]?.addEventListener("change", syncSkuIfAuto);
+  });
+  form.querySelector("[data-upgrade-fields]")?.addEventListener("input", renderVariantPreview);
+  form.querySelector("[data-upgrade-fields]")?.addEventListener("change", renderVariantPreview);
+  form.querySelector("[data-upgrade-fields]")?.addEventListener("click", event => {
+    if (event.target.closest("[data-add-upgrade], [data-remove-upgrade]")) {
+      window.setTimeout(renderVariantPreview, 0);
+    }
+  });
+
+  generateBtn?.addEventListener("click", async () => {
+    skuInput.dataset.manualSku = "false";
+    const localCandidate = buildLocalSku();
+    skuInput.value = localCandidate;
+    renderVariantPreview();
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (idToken && form.elements.name?.value.trim()) {
+        const res = await generateCatalogSku({
+          catalog_id: form.elements.productId?.value || null,
+          name: form.elements.name.value.trim(),
+          brand: form.elements.brand?.value.trim() || null,
+          model: form.elements.model?.value.trim() || null,
+          category: form.elements.category?.value.trim() || null,
+          processor: form.elements.processorSpec?.value.trim() || null,
+          ram: form.elements.ramSpec?.value.trim() || null,
+          ssd: form.elements.ssdSpec?.value.trim() || null,
+          hdd: form.elements.hddSpec?.value.trim() || null
+        }, idToken);
+        if (res?.sku) {
+          skuInput.value = res.sku;
+          renderVariantPreview();
+        }
+      }
+    } catch { /* fallback local SKU already populated */ }
+  });
+
+  copyBtn?.addEventListener("click", async () => {
+    if (!skuInput.value.trim()) return;
+    try {
+      await navigator.clipboard.writeText(skuInput.value.trim());
+      copyBtn.textContent = "Copied";
+      window.setTimeout(() => { copyBtn.textContent = "Copy"; }, 1200);
+    } catch { /* ignore clipboard errors */ }
+  });
+
+  form._syncSkuPreview = syncSkuIfAuto;
+  form._renderVariantPreview = renderVariantPreview;
+  syncSkuIfAuto();
 }
 
 function attachCatalogImport() {
@@ -434,13 +609,18 @@ function attachCatalogImport() {
   });
 }
 
+let adminProductsCache = [];
+
 async function loadProducts() {
   const form = $("#product-form");
   ensureUpgradeFields(form);
   setupProductGstForm(form);
+  setupAdminImagePreview(form);
+  setupAdminSkuAndVariants(form, () => adminProductsCache);
   const status = $("#admin-message");
   const list = $("#product-list");
   const [products, settings] = await Promise.all([adminListProducts(), readAdminSettings()]);
+  adminProductsCache = products;
   const hasConfiguredCategories = Array.isArray(settings.categories) && settings.categories.length > 0;
   const configuredCategories = hasConfiguredCategories ? settings.categories : defaultProductCategories;
   const categories = [...new Map([...configuredCategories, ...products.map(product => product.category)]
@@ -456,8 +636,18 @@ async function loadProducts() {
     const priceCell = pricing.hasPrice
       ? `<strong>${escapeHtml(formatInr(pricing.finalPrice))}</strong><br><small>Base ${escapeHtml(formatInr(pricing.basePrice))} + ${pricing.gstRate > 0 ? `GST ${escapeHtml(String(pricing.gstRate))}% (${pricing.gstType === "exclude" ? "Excl." : "Incl."})` : "GST Off"}</small>`
       : "On enquiry";
-    return `<tr><td>${escapeHtml(product.name)}</td><td>${escapeHtml(product.category)}</td><td>${priceCell}</td><td>${product.published ? "Published" : "Draft"}</td><td><div class="admin-actions"><button class="button button-secondary button-small" type="button" data-edit="${escapeHtml(product.id)}">Edit</button><button class="button button-small" type="button" data-delete="${escapeHtml(product.id)}">Delete</button></div></td></tr>`;
-  }).join("") || `<tr><td colspan="5">No products yet. Add a product using the form.</td></tr>`;
+    const skuCell = product.sku
+      ? `<span class="sku-badge">${escapeHtml(product.sku)}</span> <button class="button button-secondary button-small" type="button" data-copy-sku="${escapeHtml(product.sku)}">Copy</button>`
+      : `<span class="muted">—</span>`;
+    return `<tr><td>${escapeHtml(product.name)}</td><td>${skuCell}</td><td>${escapeHtml(product.category)}</td><td>${priceCell}</td><td>${product.published ? "Published" : "Draft"}</td><td><div class="admin-actions"><button class="button button-secondary button-small" type="button" data-edit="${escapeHtml(product.id)}">Edit</button><button class="button button-small" type="button" data-delete="${escapeHtml(product.id)}">Delete</button></div></td></tr>`;
+  }).join("") || `<tr><td colspan="6">No products yet. Add a product using the form.</td></tr>`;
+  list.querySelectorAll("[data-copy-sku]").forEach(btn => btn.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(btn.dataset.copySku);
+      btn.textContent = "Copied";
+      window.setTimeout(() => { btn.textContent = "Copy"; }, 1200);
+    } catch { /* ignore clipboard errors */ }
+  }));
   const syncCatalogButton = $("#sync-catalog");
   if (syncCatalogButton && syncCatalogButton.dataset.bound !== "true") {
     syncCatalogButton.dataset.bound = "true";
@@ -506,7 +696,10 @@ async function loadProducts() {
     form.elements.featured.checked = Boolean(product.featured);
     form.elements.published.checked = Boolean(product.published);
     form.elements.productId.value = product.id;
+    form.elements.sku.dataset.manualSku = product.sku ? "true" : "false";
     form._syncGstPreview?.();
+    form._renderImagePreview?.();
+    form._renderVariantPreview?.();
     $("#product-form-title").textContent = "Edit product";
     form.scrollIntoView({ behavior: "smooth" });
   }));
@@ -534,6 +727,21 @@ async function loadProducts() {
         if (data.price !== null && (!Number.isFinite(data.price) || data.price < 0)) throw new Error("Enter a valid non-negative price.");
         if (data.stockQuantity !== null && (!Number.isInteger(data.stockQuantity) || data.stockQuantity < 0)) throw new Error("Stock quantity must be a non-negative whole number.");
         const id = form.elements.productId.value;
+        if (!data.sku) {
+          data.sku = generateProductSku({
+            name: data.name,
+            category: data.category,
+            brand: data.brand,
+            model: data.model,
+            processor: data.specifications?.Processor || "",
+            ram: data.specifications?.RAM || "",
+            ssd: data.specifications?.SSD || "",
+            hdd: data.specifications?.HDD || ""
+          }, adminProductsCache.filter(p => p.id !== id && p.sku).map(p => p.sku));
+          form.elements.sku.value = data.sku;
+        }
+        const duplicate = adminProductsCache.find(p => p.id !== id && p.sku && p.sku.toLowerCase() === data.sku.toLowerCase());
+        if (duplicate) throw new Error(`SKU "${data.sku}" is already assigned to "${duplicate.name}". Click Generate for a unique SKU.`);
         const saved = await saveProduct(id, data);
         const catalogId = id || saved.id;
         try {
@@ -542,8 +750,8 @@ async function loadProducts() {
           statusMessage(status, !result.synced
             ? `Product saved, but it could not be synced: ${result.reason}.`
             : result.checkout_enabled
-            ? "Product saved and synced. It is available for online checkout."
-            : "Product saved and synced. Online checkout needs a published product with a SKU and price; stock may also be required.");
+            ? `Product saved and synced (SKU: ${result.sku || data.sku}). It is available for online checkout.`
+            : `Product saved and synced (SKU: ${result.sku || data.sku}). Online checkout needs a published product with a SKU and price; stock may also be required.`);
         } catch (syncError) {
           statusMessage(status, `Product was saved to Firebase, but checkout catalog sync failed: ${syncError.message}. Save again after the backend is available.`, true);
           await loadProducts();
@@ -551,10 +759,13 @@ async function loadProducts() {
         }
         form.reset();
         form.elements.productId.value = "";
+        form.elements.sku.dataset.manualSku = "false";
         if (form.elements.gstEnabled) form.elements.gstEnabled.checked = true;
         if (form.elements.gstType) form.elements.gstType.value = "include";
         if (form.elements.gstRate) form.elements.gstRate.value = "18";
         form._syncGstPreview?.();
+        form._renderImagePreview?.();
+        form._syncSkuPreview?.();
         $("#product-form-title").textContent = "Add product";
         await loadProducts();
       } catch (error) { statusMessage(status, error.message, true); }
@@ -563,10 +774,13 @@ async function loadProducts() {
     $("#clear-product-form").addEventListener("click", () => {
       form.reset();
       form.elements.productId.value = "";
+      form.elements.sku.dataset.manualSku = "false";
       if (form.elements.gstEnabled) form.elements.gstEnabled.checked = true;
       if (form.elements.gstType) form.elements.gstType.value = "include";
       if (form.elements.gstRate) form.elements.gstRate.value = "18";
       form._syncGstPreview?.();
+      form._renderImagePreview?.();
+      form._syncSkuPreview?.();
       $("#product-form-title").textContent = "Add product";
     });
     $("#add-category").addEventListener("click", async () => {
@@ -617,6 +831,7 @@ async function loadProducts() {
           uploaded += 1;
         }
         input.value = "";
+        form._renderImagePreview?.();
         statusMessage(status, `${uploaded} image${uploaded === 1 ? "" : "s"} uploaded. Save the product to store the image references.`);
       } catch (error) {
         statusMessage(status, `Uploaded ${uploaded} of ${files.length} images. Upload failed for ${files[uploaded].name}: ${error.message}`, true);

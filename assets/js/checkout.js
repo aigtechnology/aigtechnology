@@ -16,13 +16,15 @@ function cartLines(cart, pricedItems = []) {
   const prices = new Map(pricedItems.map(item => [JSON.stringify({ sku: item.sku, configuration: item.configuration || {} }), item]));
   return cart.map(item => {
     const price = prices.get(JSON.stringify({ sku: item.sku, configuration: item.configuration || {} })) || prices.get(JSON.stringify({ sku: item.sku, configuration: {} }));
+    const displaySku = price?.display_sku || price?.purchased_sku || item.displaySku || item.sku;
+    const specLine = [price?.selected_processor, price?.selected_ram, price?.selected_storage].filter(Boolean).join(" · ");
     const gstLine = price
       ? `<p>Base: ${money(price.unit_base_price ?? price.base_unit_price)} · GST (${escapeHtml(String(Number(price.gst_rate ?? 0)))}%): ${money(price.unit_gst_amount ?? 0)} · <strong>${money(price.unit_price)} each</strong></p>
          <p>Taxable: ${money(price.taxable_value ?? price.subtotal)} · GST: ${money(price.gst_amount ?? 0)} · <strong>Subtotal: ${money(price.subtotal)}</strong></p>`
       : `<p>Price and availability will be checked at checkout.</p>`;
     return `<article class="cart-line">
-      ${item.image ? `<img src="${escapeHtml(item.image)}" alt="" loading="lazy">` : `<span class="product-placeholder" aria-hidden="true">Image unavailable</span>`}
-      <div class="cart-line__details"><h3>${escapeHtml(price?.name || item.name || item.sku)}</h3><p>SKU: ${escapeHtml(item.sku)}</p>${price?.upgrade_breakdown?.length ? `<p class="cart-line__configuration">Upgrades: ${price.upgrade_breakdown.map(option => `${escapeHtml(option.label)} (+${money(option.amount)})`).join(", ")}</p>` : ""}
+      ${item.image ? `<img class="product-image" src="${escapeHtml(item.image)}" alt="" loading="lazy">` : `<span class="product-placeholder" aria-hidden="true">Image unavailable</span>`}
+      <div class="cart-line__details"><h3>${escapeHtml(price?.name || item.name || item.sku)}</h3><p>SKU: <strong>${escapeHtml(displaySku)}</strong>${specLine ? ` · ${escapeHtml(specLine)}` : ""}</p>${price?.upgrade_breakdown?.length ? `<p class="cart-line__configuration">Upgrades: ${price.upgrade_breakdown.map(option => `${escapeHtml(option.label)} (+${money(option.amount)})`).join(", ")}</p>` : ""}
         ${gstLine}
       </div>
       <label class="cart-quantity">Quantity
@@ -36,21 +38,23 @@ function cartLines(cart, pricedItems = []) {
 function gstSummaryRows(result) {
   const breakdown = Array.isArray(result.gst_breakdown) ? result.gst_breakdown : [];
   const rows = [];
+  const uniformRate = breakdown.length === 1 ? Number(breakdown[0].gst_rate) : null;
   if (breakdown.length > 1) {
     rows.push(`<div><span>Total GST</span><strong>${money(result.gst_amount ?? 0)}</strong></div>`);
     for (const entry of breakdown) {
       rows.push(`<div class="price-breakdown__sub"><span>GST (${escapeHtml(String(Number(entry.gst_rate)))}%)</span><span>${money(entry.gst_amount)}</span></div>`);
     }
   } else {
-    const rate = breakdown.length === 1 ? Number(breakdown[0].gst_rate) : 0;
-    rows.push(`<div><span>GST (${escapeHtml(String(rate))}%)</span><strong>${money(result.gst_amount ?? 0)}</strong></div>`);
+    rows.push(`<div><span>GST (${escapeHtml(String(uniformRate ?? 0))}%)</span><strong>${money(result.gst_amount ?? 0)}</strong></div>`);
   }
   if (Number(result.gst_amount ?? 0) > 0) {
     if (result.tax_regime === "CGST_SGST") {
-      rows.push(`<div class="price-breakdown__sub"><span>CGST (${escapeHtml(result.place_of_supply_state || "Intra-state")})</span><span>${money(result.cgst_amount ?? 0)}</span></div>`);
-      rows.push(`<div class="price-breakdown__sub"><span>SGST (${escapeHtml(result.place_of_supply_state || "Intra-state")})</span><span>${money(result.sgst_amount ?? 0)}</span></div>`);
+      const halfRate = uniformRate !== null ? ` (${uniformRate / 2}%)` : "";
+      rows.push(`<div class="price-breakdown__sub"><span>CGST${escapeHtml(halfRate)} — ${escapeHtml(result.place_of_supply_state || "Intra-state")}</span><span>${money(result.cgst_amount ?? 0)}</span></div>`);
+      rows.push(`<div class="price-breakdown__sub"><span>SGST${escapeHtml(halfRate)} — ${escapeHtml(result.place_of_supply_state || "Intra-state")}</span><span>${money(result.sgst_amount ?? 0)}</span></div>`);
     } else if (result.tax_regime === "IGST") {
-      rows.push(`<div class="price-breakdown__sub"><span>IGST (${escapeHtml(result.place_of_supply_state || "Inter-state")})</span><span>${money(result.igst_amount ?? 0)}</span></div>`);
+      const fullRate = uniformRate !== null ? ` (${uniformRate}%)` : "";
+      rows.push(`<div class="price-breakdown__sub"><span>IGST${escapeHtml(fullRate)} — ${escapeHtml(result.place_of_supply_state || "Inter-state")}</span><span>${money(result.igst_amount ?? 0)}</span></div>`);
     }
   }
   return rows.join("");
@@ -58,7 +62,7 @@ function gstSummaryRows(result) {
 
 function renderSummary(target, result, { includeItems = false } = {}) {
   const itemsHtml = includeItems && Array.isArray(result.items)
-    ? `<ul class="checkout-items">${result.items.map(item => `<li>${escapeHtml(item.name)} × ${item.quantity} — ${money(item.subtotal)} <small>(Base ${money(item.taxable_value ?? item.subtotal)} + GST ${escapeHtml(String(Number(item.gst_rate ?? 0)))}%)</small></li>`).join("")}</ul>`
+    ? `<ul class="checkout-items">${result.items.map(item => `<li>${escapeHtml(item.name)} <small>[${escapeHtml(item.display_sku || item.purchased_sku || item.sku)}]</small> × ${item.quantity} — ${money(item.subtotal)} <small>(Base ${money(item.taxable_value ?? item.subtotal)} + GST ${escapeHtml(String(Number(item.gst_rate ?? 0)))}%)</small></li>`).join("")}</ul>`
     : "";
   const shippingText = result.delivery_verified ? money(result.delivery_charge) : "As applicable";
   const grandTotalText = result.delivery_verified ? money(result.total) : `${money(result.subtotal)} + shipping`;
@@ -536,14 +540,17 @@ async function initConfirmationPage() {
             </tr>
           </thead>
           <tbody>
-            ${order.items.map(item => `<tr>
-              <td><strong>${escapeHtml(item.name)}</strong><br><small>SKU: ${escapeHtml(item.sku)}${item.hsn_code ? ` · HSN: ${escapeHtml(item.hsn_code)}` : ""}${item.product_order_reference ? ` · Ref: ${escapeHtml(item.product_order_reference)}` : ""}</small></td>
+            ${order.items.map(item => {
+              const itemSpecs = [item.selected_processor, item.selected_ram, item.selected_storage].filter(Boolean).join(" · ");
+              return `<tr>
+              <td><strong>${escapeHtml(item.name)}</strong><br><small>SKU: ${escapeHtml(item.purchased_sku || item.sku)}${itemSpecs ? ` · ${escapeHtml(itemSpecs)}` : ""}${item.hsn_code ? ` · HSN: ${escapeHtml(item.hsn_code)}` : ""}${item.product_order_reference ? ` · Ref: ${escapeHtml(item.product_order_reference)}` : ""}</small></td>
               <td>${escapeHtml(item.quantity)}</td>
               <td>${money(item.base_price ?? item.base_unit_price ?? item.unit_price)}</td>
               <td>${money(item.taxable_value ?? item.subtotal)}</td>
               <td>${escapeHtml(String(Number(item.gst_rate ?? 0)))}% (${money(item.gst_amount ?? 0)})<br><small>${isIntraState ? `CGST ${money(item.cgst_amount ?? 0)} + SGST ${money(item.sgst_amount ?? 0)}` : `IGST ${money(item.igst_amount ?? 0)}`}</small></td>
               <td><strong>${money(item.subtotal)}</strong></td>
-            </tr>`).join("")}
+            </tr>`;
+            }).join("")}
           </tbody>
         </table>
       </div>

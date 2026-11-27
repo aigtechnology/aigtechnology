@@ -33,7 +33,10 @@ function renderLinkedOrders(account) {
       : formatAmount(0);
     [
       ["Invoice", order.invoice_number || order.order_id],
-      ["Products", (order.items || []).map(item => `${item.name} × ${item.quantity} (Base ${formatAmount(item.taxable_value ?? item.subtotal)} + GST ${Number(item.gst_rate || 0)}%)`).join(", ")],
+      ["Products", (order.items || []).map(item => {
+        const specs = [item.selected_processor, item.selected_ram, item.selected_storage].filter(Boolean).join(", ");
+        return `${item.name} [SKU: ${item.purchased_sku || item.sku}${specs ? ` · ${specs}` : ""}] × ${item.quantity} (Base ${formatAmount(item.taxable_value ?? item.subtotal)} + GST ${Number(item.gst_rate || 0)}%)`;
+      }).join("; ")],
       ["Purchase date", formatDate(order.order_date)],
       ["Payment", order.payment_status],
       ["Delivery status", order.status || "Order Placed"],

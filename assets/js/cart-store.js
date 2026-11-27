@@ -32,10 +32,11 @@ export function addCartItem(item) {
     if (existing.quantity >= MAX_QUANTITY) throw new Error(`You can add up to ${MAX_QUANTITY} units of an item.`);
     existing.quantity += 1;
     existing.name = item.name;
+    existing.displaySku = item.displaySku || item.sku;
     existing.image = item.image || "";
     existing.configuration = item.configuration || {};
   } else {
-    cart.push({ sku: item.sku, name: item.name, image: item.image || "", quantity: 1, configuration: item.configuration || {} });
+    cart.push({ sku: item.sku, displaySku: item.displaySku || item.sku, name: item.name, image: item.image || "", quantity: 1, configuration: item.configuration || {} });
   }
   writeCart(cart);
   return cart.reduce((total, entry) => total + entry.quantity, 0);

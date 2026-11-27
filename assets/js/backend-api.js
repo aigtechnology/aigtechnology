@@ -20,6 +20,9 @@ export async function backendRequest(path, { headers = {}, ...options } = {}) {
 
 export function saveCatalogProduct(catalogId, product, idToken) {
   const firstImage = Array.isArray(product.images) ? product.images[0] : null;
+  const specs = product.specifications && typeof product.specifications === "object" ? product.specifications : {};
+  const byLower = Object.fromEntries(Object.entries(specs).map(([k, v]) => [String(k).toLowerCase(), String(v || "")]));
+  const storage = [byLower.ssd, byLower.hdd].filter(Boolean).join(" + ") || byLower.storage || null;
   return backendRequest("/catalog/sync", {
     method: "POST",
     headers: { Authorization: `Bearer ${idToken}` },
@@ -27,7 +30,12 @@ export function saveCatalogProduct(catalogId, product, idToken) {
       catalog_id: catalogId,
       sku: product.sku || "",
       name: product.name,
+      brand: product.brand || null,
+      model: product.model || null,
       category: product.category || null,
+      processor: product.processor || byLower.processor || null,
+      ram: product.ram || byLower.ram || null,
+      storage: product.storage || storage,
       price: product.price,
       base_price: product.basePrice ?? null,
       gst_enabled: product.gstEnabled !== false,
@@ -37,9 +45,17 @@ export function saveCatalogProduct(catalogId, product, idToken) {
       stock_quantity: product.stockQuantity,
       published: product.published,
       image_url: typeof firstImage === "string" ? firstImage : firstImage?.url || null,
-      specifications: product.specifications || {},
+      specifications: specs,
       upgrade_options: product.upgradeOptions || {}
     })
+  });
+}
+
+export function generateCatalogSku(payload, idToken) {
+  return backendRequest("/catalog/generate-sku", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${idToken}` },
+    body: JSON.stringify(payload)
   });
 }
 

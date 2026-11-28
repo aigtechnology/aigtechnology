@@ -7,6 +7,17 @@ import { signOut as firebaseSignOut } from "https://www.gstatic.com/firebasejs/1
 import { auth } from "./firebase-client.js";
 import { getPublicSettings } from "./firestore.js?v=20261025-retailer";
 import { initMobileBottomNav, setMobileNavActive } from "./mobile-nav.js?v=20261127-mobile-ui";
+import {
+  SessionExpiredError,
+  createSavedAddress,
+  deleteSavedAddress,
+  formatAddressSummary,
+  listSavedAddresses,
+  setDefaultSavedAddress,
+  updateSavedAddress,
+  validateAddressFields,
+  validateSavedAddressForShipping
+} from "./address-book.js?v=20261128-checkout-ux";
 
 const LOGIN_PAGE = "customer-login.html";
 const profileName = document.querySelector("#customer-phone-display");
@@ -48,6 +59,7 @@ const SECTION_TITLES = {
   overview: "My Account",
   orders: "Orders & Tracking",
   services: "Service & Repair",
+  addresses: "Saved Addresses",
   support: "Customer Support",
   store: "Ahmedabad Store"
 };
@@ -452,10 +464,135 @@ function renderLinkedOrders(account) {
 
   renderFilteredPurchases();
   renderServiceRequests(account);
+  renderAccountAddresses(account.saved_addresses || []);
 }
 
+const addressListEl = document.querySelector("#account-address-list");
+const addressForm = document.querySelector("#account-address-form");
+const addressFormTitle = document.querySelector("#account-address-form-title");
+const addressStatusEl = document.querySelector("#account-address-status");
+const addAddressBtn = document.querySelector("#account-new-address-btn");
+const cancelAddressBtn = document.querySelector("#account-address-cancel-btn");
+let editingAccountAddressId = null;
+
+function openAccountAddressForm(addr = null) {
+  if (!addressForm) return;
+  editingAccountAddressId = addr?.id ?? null;
+  if (addressFormTitle) addressFormTitle.textContent = addr ? "Edit shipping address" : "Add shipping address";
+  addressForm.elements.label.value = addr?.label || "Home";
+  addressForm.elements.recipient_name.value = addr?.recipient_name || accountData?.customer?.full_name || "";
+  addressForm.elements.recipient_phone.value = addr?.recipient_phone || accountData?.verified_mobile || "";
+  addressForm.elements.line1.value = addr?.line1 || "";
+  addressForm.elements.line2.value = addr?.line2 || "";
+  addressForm.elements.city.value = addr?.city || "";
+  addressForm.elements.state.value = addr?.state || "";
+  addressForm.elements.postal_code.value = addr?.postal_code || "";
+  addressForm.elements.is_default.checked = Boolean(addr?.is_default);
+  if (addressStatusEl) { addressStatusEl.textContent = ""; addressStatusEl.dataset.state = ""; }
+  addressForm.hidden = false;
+  addressForm.elements.line1.focus();
+}
+
+function renderAccountAddresses(addresses) {
+  if (!addressListEl) return;
+  if (!addresses.length) {
+    addressListEl.innerHTML = `<p class="notice">No saved shipping addresses yet. Add one below so you can select it in one tap during checkout.</p>`;
+    return;
+  }
+  addressListEl.innerHTML = addresses.map(addr => `<article class="saved-address-card${addr.is_default ? " is-selected" : ""}">
+    <div class="saved-address-card__top">
+      <div class="saved-address-card__badges">
+        <strong class="saved-address-label">${escapeHtml(addr.label || "Home")}</strong>
+        ${addr.is_default ? '<span class="saved-address-default">Default</span>' : ""}
+      </div>
+      <div class="saved-address-card__actions">
+        ${!addr.is_default ? `<button type="button" class="button-link" data-acc-addr-default="${addr.id}">Set Default</button>` : ""}
+        <button type="button" class="button-link" data-acc-addr-edit="${addr.id}">Edit</button>
+        <button type="button" class="button-link button-link--danger" data-acc-addr-delete="${addr.id}">Delete</button>
+      </div>
+    </div>
+    <p class="saved-address-card__recipient">${escapeHtml(addr.recipient_name || accountData?.customer?.full_name || "Customer")}${addr.recipient_phone ? ` · ${escapeHtml(addr.recipient_phone)}` : ""}</p>
+    <p class="saved-address-card__text">${escapeHtml(formatAddressSummary(addr))}</p>
+  </article>`).join("");
+
+  addressListEl.querySelectorAll("[data-acc-addr-edit]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const target = addresses.find(a => a.id === Number(btn.dataset.accAddrEdit));
+      if (target) openAccountAddressForm(target);
+    });
+  });
+
+  addressListEl.querySelectorAll("[data-acc-addr-default]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await setDefaultSavedAddress(Number(btn.dataset.accAddrDefault));
+        renderAccountAddresses(await listSavedAddresses());
+      } catch (err) {
+        if (err instanceof SessionExpiredError) window.location.replace(`${LOGIN_PAGE}?reason=expired&return=customer-account.html%3Ftab%3Daddresses`);
+      } finally { btn.disabled = false; }
+    });
+  });
+
+  addressListEl.querySelectorAll("[data-acc-addr-delete]").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try {
+        await deleteSavedAddress(Number(btn.dataset.accAddrDelete));
+        renderAccountAddresses(await listSavedAddresses());
+      } catch (err) {
+        if (err instanceof SessionExpiredError) window.location.replace(`${LOGIN_PAGE}?reason=expired&return=customer-account.html%3Ftab%3Daddresses`);
+      } finally { btn.disabled = false; }
+    });
+  });
+}
+
+addAddressBtn?.addEventListener("click", () => openAccountAddressForm(null));
+cancelAddressBtn?.addEventListener("click", () => { if (addressForm) addressForm.hidden = true; editingAccountAddressId = null; });
+addressForm?.addEventListener("submit", async event => {
+  event.preventDefault();
+  const candidate = {
+    label: addressForm.elements.label.value,
+    recipient_name: addressForm.elements.recipient_name.value,
+    recipient_phone: addressForm.elements.recipient_phone.value,
+    line1: addressForm.elements.line1.value,
+    line2: addressForm.elements.line2.value,
+    city: addressForm.elements.city.value,
+    state: addressForm.elements.state.value,
+    postal_code: addressForm.elements.postal_code.value,
+    is_default: addressForm.elements.is_default.checked
+  };
+  const check = validateAddressFields(candidate);
+  if (!check.valid) {
+    if (addressStatusEl) { addressStatusEl.textContent = check.reason; addressStatusEl.dataset.state = "error"; }
+    return;
+  }
+  const saveBtn = document.querySelector("#account-address-save-btn");
+  if (saveBtn) saveBtn.disabled = true;
+  if (addressStatusEl) { addressStatusEl.textContent = "Validating PIN & saving…"; addressStatusEl.dataset.state = ""; }
+  try {
+    const shippingCheck = await validateSavedAddressForShipping(check.normalized);
+    if (!shippingCheck.valid) {
+      throw new Error(shippingCheck.reason);
+    }
+    if (editingAccountAddressId) await updateSavedAddress(editingAccountAddressId, shippingCheck.normalized);
+    else await createSavedAddress(shippingCheck.normalized);
+    editingAccountAddressId = null;
+    addressForm.hidden = true;
+    renderAccountAddresses(await listSavedAddresses());
+  } catch (err) {
+    if (err instanceof SessionExpiredError) {
+      window.location.replace(`${LOGIN_PAGE}?reason=expired&return=customer-account.html%3Ftab%3Daddresses`);
+      return;
+    }
+    if (addressStatusEl) { addressStatusEl.textContent = err.message; addressStatusEl.dataset.state = "error"; }
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
+});
+
 function activateSection(sectionName, { updateUrl = true } = {}) {
-  const valid = ["overview", "orders", "services", "support", "store"].includes(sectionName) ? sectionName : "overview";
+  const valid = ["overview", "orders", "services", "addresses", "support", "store"].includes(sectionName) ? sectionName : "overview";
   currentSection = valid;
 
   document.body.classList.toggle("mobile-section-detail", valid !== "overview");

@@ -139,7 +139,12 @@ if (backButton) {
 }
 
 if (params.get("reason") === "expired") {
-  setStatus("Your session has expired. Please verify your purchase or sign in with Google to continue.", "warning");
+  setStatus(
+    returnUrl.includes("checkout.html")
+      ? "Your session expired during checkout. Sign in below to restore your cart and checkout progress."
+      : "Your session has expired. Please verify your purchase or sign in with Google to continue.",
+    "warning"
+  );
 }
 
 if (continueAccountLink) {

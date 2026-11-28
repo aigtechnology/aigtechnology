@@ -1,7 +1,36 @@
+import { API_BASE_URL } from "./api-config.js?v=20261116-live";
 import { backendRequest } from "./backend-api.js?v=20261116-live";
 import { cartItemKey, clearCart, readCart, removeCartItem, updateCartItem } from "./cart-store.js";
-import { GoogleAuthProvider, signInWithPopup } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
+import { GoogleAuthProvider, onAuthStateChanged, signInWithPopup } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js";
 import { auth, isFirebaseConfigured } from "./firebase-client.js";
+import {
+  SessionExpiredError,
+  createSavedAddress,
+  deleteSavedAddress,
+  formatAddressSummary,
+  listSavedAddresses,
+  setDefaultSavedAddress,
+  updateSavedAddress,
+  validateAddressFields,
+  validateSavedAddressForShipping
+} from "./address-book.js?v=20261128-checkout-ux";
+
+const CHECKOUT_DRAFT_KEY = "aigCheckoutDraft:v1";
+
+function readCheckoutDraft() {
+  try {
+    const raw = localStorage.getItem(CHECKOUT_DRAFT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function clearCheckoutDraft() {
+  try {
+    localStorage.removeItem(CHECKOUT_DRAFT_KEY);
+  } catch { /* ignore storage failure */ }
+}
 
 const byId = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -190,6 +219,7 @@ async function verifyPayment(order, body, panel) {
   });
   if (status.payment_status === "Captured" && status.order_status === "Confirmed") {
     clearCart();
+    clearCheckoutDraft();
     redirectToOrder(order.order_id);
     return;
   }
@@ -223,6 +253,7 @@ async function checkPaymentStatus(order, panel) {
   });
   if (response.payment_status === "Captured" && response.order_status === "Confirmed") {
     clearCart();
+    clearCheckoutDraft();
     redirectToOrder(order.order_id);
   } else if (response.payment_status === "Failed") {
     showFailedPayment(order, panel);
@@ -287,29 +318,537 @@ async function startPayment(order, customer, panel) {
   checkout.open();
 }
 
+async function waitForFirebaseUser() {
+  if (!isFirebaseConfigured || !auth) return null;
+  if (auth.currentUser) return auth.currentUser;
+  return new Promise(resolve => {
+    const timer = window.setTimeout(() => { unsubscribe(); resolve(auth.currentUser || null); }, 1200);
+    const unsubscribe = onAuthStateChanged(auth, user => {
+      window.clearTimeout(timer);
+      unsubscribe();
+      resolve(user || null);
+    });
+  });
+}
+
+async function fetchAccountSafe() {
+  if (!API_BASE_URL) return null;
+  const res = await fetch(`${API_BASE_URL}/customer/account`, { credentials: "include" });
+  if (!res.ok) return null;
+  return res.json().catch(() => null);
+}
+
+async function resolveCheckoutSession() {
+  const firebaseUser = await waitForFirebaseUser();
+  let firebaseIdToken = firebaseUser ? await firebaseUser.getIdToken().catch(() => null) : null;
+  let account = await fetchAccountSafe();
+
+  if (!account && firebaseIdToken && API_BASE_URL) {
+    const syncRes = await fetch(`${API_BASE_URL}/customer/firebase-session`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${firebaseIdToken}` },
+      body: JSON.stringify({})
+    }).catch(() => null);
+    if (syncRes?.ok) {
+      account = await fetchAccountSafe();
+    }
+  }
+
+  return {
+    authenticated: Boolean(account),
+    account,
+    firebaseUser,
+    firebaseIdToken
+  };
+}
+
+function captureCheckoutDraft(form, billingDetails, extra = {}) {
+  if (!form) return;
+  const payload = {
+    full_name: form.elements.full_name?.value ?? "",
+    phone: form.elements.phone?.value ?? "",
+    email: form.elements.email?.value ?? "",
+    customer_gstin: form.elements.customer_gstin?.value ?? "",
+    line1: form.elements.line1?.value ?? "",
+    line2: form.elements.line2?.value ?? "",
+    city: form.elements.city?.value ?? "",
+    state: form.elements.state?.value ?? "",
+    postal_code: form.elements.postal_code?.value ?? "",
+    billing_open: Boolean(billingDetails?.open),
+    billing_line1: form.elements.billing_line1?.value ?? "",
+    billing_line2: form.elements.billing_line2?.value ?? "",
+    billing_city: form.elements.billing_city?.value ?? "",
+    billing_state: form.elements.billing_state?.value ?? "",
+    billing_postal_code: form.elements.billing_postal_code?.value ?? "",
+    terms_accepted: Boolean(form.elements.terms_accepted?.checked),
+    selectedAddressId: extra.selectedAddressId ?? null,
+    useNewAddress: Boolean(extra.useNewAddress),
+    saveAddress: Boolean(extra.saveAddress),
+    addressLabel: extra.addressLabel ?? "Home",
+    makeDefaultAddress: Boolean(extra.makeDefaultAddress),
+    savedAt: Date.now()
+  };
+  try {
+    localStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(payload));
+  } catch { /* ignore storage failure */ }
+}
+
+function applyDraftToForm(form, billingDetails, billingFields, draft) {
+  if (!form || !draft) return false;
+  let restoredAny = false;
+  for (const name of [
+    "full_name", "phone", "email", "customer_gstin",
+    "line1", "line2", "city", "state", "postal_code",
+    "billing_line1", "billing_line2", "billing_city", "billing_state", "billing_postal_code"
+  ]) {
+    if (typeof draft[name] === "string" && draft[name] && form.elements[name]) {
+      form.elements[name].value = draft[name];
+      restoredAny = true;
+    }
+  }
+  if (draft.billing_open && billingDetails) {
+    billingDetails.open = true;
+    billingFields.forEach(field => { field.required = field.name !== "billing_line2"; });
+  }
+  if (typeof draft.terms_accepted === "boolean" && form.elements.terms_accepted) {
+    form.elements.terms_accepted.checked = draft.terms_accepted;
+  }
+  return restoredAny;
+}
+
 async function initCheckoutPage() {
   const form = byId("checkout-form");
   if (!form) return;
   const status = byId("checkout-status");
   const summary = byId("checkout-summary");
   const paymentPanel = byId("payment-panel");
+
+  const postalField = form.elements.postal_code;
+  const cityField = form.elements.city;
+  const stateField = form.elements.state;
+  const deliveryStatus = document.createElement("p");
+  deliveryStatus.className = "form-status";
+  deliveryStatus.id = "delivery-location-status";
+  deliveryStatus.setAttribute("role", "status");
+  deliveryStatus.setAttribute("aria-live", "polite");
+  deliveryStatus.textContent = "Enter your PIN code to verify delivery charges.";
+  postalField.closest(".field")?.append(deliveryStatus);
+  cityField.readOnly = true;
+  stateField.readOnly = true;
+
+  const billingDetails = document.querySelector(".billing-details");
+  const billingFields = [...form.querySelectorAll("[name^='billing_']")];
+  const currentBillingState = () => (billingDetails.open ? (form.elements.billing_state?.value || "").trim() : "");
+
+  let cart;
+  let deliveryVerification = null;
+  let lookupTimer = null;
   let firebaseIdToken = null;
+  let isAuthenticated = false;
+  let wasAuthenticatedInitially = false;
+  let savedAddresses = [];
+  let selectedAddressId = null;
+  let editingAddressId = null;
+  let useNewAddress = false;
+  let invalidAddressIds = new Map();
+
+  const stateSnapshot = () => ({
+    selectedAddressId,
+    useNewAddress,
+    saveAddress: Boolean(byId("checkout-save-address")?.checked),
+    addressLabel: byId("checkout-address-label")?.value ?? "Home",
+    makeDefaultAddress: Boolean(byId("checkout-make-default-address")?.checked)
+  });
+
+  const persistDraft = () => captureCheckoutDraft(form, billingDetails, stateSnapshot());
+
+  const redirectExpiredSession = message => {
+    persistDraft();
+    if (status) {
+      status.textContent = message || "Your session expired. Redirecting to login to restore your cart and checkout progress…";
+      status.dataset.state = "warning";
+    }
+    window.location.href = "customer-login.html?reason=expired&return=checkout.html";
+  };
+
+  const refreshSummaryWithLocation = async () => {
+    const postalCode = postalField.value.trim();
+    const validPin = /^[1-9][0-9]{5}$/.test(postalCode) ? postalCode : "";
+    const validated = await validateCart(cart, validPin, stateField.value.trim(), currentBillingState());
+    renderSummary(summary, validated, { includeItems: true });
+    return validated;
+  };
+
+  const setDeliveryError = message => {
+    deliveryVerification = null;
+    cityField.value = "";
+    stateField.value = "";
+    deliveryStatus.textContent = message;
+    deliveryStatus.dataset.state = "error";
+  };
+
+  const verifyDelivery = async () => {
+    const postalCode = postalField.value.trim();
+    if (!/^[1-9][0-9]{5}$/.test(postalCode)) {
+      setDeliveryError("Enter a valid 6-digit Indian PIN code.");
+      return false;
+    }
+    deliveryStatus.textContent = "Verifying delivery location…";
+    deliveryStatus.dataset.state = "";
+    try {
+      const result = await backendRequest(`/delivery/lookup?postal_code=${encodeURIComponent(postalCode)}`);
+      deliveryVerification = result;
+      cityField.value = result.city || "";
+      stateField.value = result.state || "";
+      deliveryStatus.textContent = result.message || `Delivery charge: ${money(result.delivery_charge)}`;
+      deliveryStatus.dataset.state = "success";
+      const validated = await refreshSummaryWithLocation();
+      deliveryStatus.textContent = validated.delivery_message || deliveryStatus.textContent;
+      persistDraft();
+      return true;
+    } catch (error) {
+      setDeliveryError(error.message || "We could not verify this PIN code.");
+      return false;
+    }
+  };
+
+  const prefillCustomerProfile = account => {
+    if (!account?.customer) return;
+    const customer = account.customer;
+    const email = String(customer.email || "").trim();
+    const safeEmail = email && !/@(guest|google)\.aigtechnology\.local$/i.test(email) ? email : "";
+    if (!form.elements.full_name.value.trim() && customer.full_name) {
+      form.elements.full_name.value = customer.full_name;
+    }
+    const cleanPhone = String(customer.phone || account.verified_mobile || "").replace(/\D/g, "").slice(-10);
+    if (!form.elements.phone.value.trim() && /^[6-9]\d{9}$/.test(cleanPhone)) {
+      form.elements.phone.value = cleanPhone;
+    }
+    if (!form.elements.email.value.trim() && safeEmail) {
+      form.elements.email.value = safeEmail;
+    }
+  };
+
+  // Validate saved address fields & delivery serviceability before using for shipping
+  const selectAndValidateSavedAddress = async addr => {
+    if (!addr) return false;
+    const check = await validateSavedAddressForShipping(addr);
+    if (!check.valid) {
+      invalidAddressIds.set(addr.id, check.reason);
+      selectedAddressId = addr.id;
+      useNewAddress = false;
+      deliveryVerification = null;
+      renderSavedAddressesSection();
+      setDeliveryError(`Selected address "${addr.label}" cannot be used: ${check.reason}`);
+      return false;
+    }
+    invalidAddressIds.delete(addr.id);
+    selectedAddressId = addr.id;
+    useNewAddress = false;
+    editingAddressId = null;
+
+    form.elements.line1.value = check.normalized.line1;
+    form.elements.line2.value = check.normalized.line2;
+    form.elements.city.value = check.normalized.city;
+    form.elements.state.value = check.normalized.state;
+    form.elements.postal_code.value = check.normalized.postal_code;
+    if (!form.elements.full_name.value.trim() && addr.recipient_name) {
+      form.elements.full_name.value = addr.recipient_name;
+    }
+    if (!form.elements.phone.value.trim() && /^[6-9]\d{9}$/.test(String(addr.recipient_phone || ""))) {
+      form.elements.phone.value = addr.recipient_phone;
+    }
+
+    deliveryVerification = check.delivery;
+    deliveryStatus.textContent = check.delivery?.message || `Delivery verified for ${check.normalized.postal_code}.`;
+    deliveryStatus.dataset.state = "success";
+    await refreshSummaryWithLocation().catch(() => {});
+    renderSavedAddressesSection();
+    persistDraft();
+    return true;
+  };
+
   const deliveryHeading = [...form.querySelectorAll("h2")].find(heading => heading.textContent.trim() === "Delivery address");
-  if (deliveryHeading) {
-    const accountChoice = document.createElement("section");
-    accountChoice.className = "checkout-account-choice";
-    accountChoice.setAttribute("aria-labelledby", "checkout-account-title");
-    accountChoice.innerHTML = `<div><p class="eyebrow">Optional</p><h3 id="checkout-account-title">Choose how to continue</h3><p class="checkout-account-choice__text">Sign in with Google to connect this order to your customer account, or continue as a guest.</p></div><div class="checkout-account-choice__actions"><button class="button button-secondary" id="checkout-google-login" type="button">Continue with Google</button><button class="button button-ghost" id="checkout-guest" type="button">Continue as guest</button></div><p class="checkout-account-choice__status" id="checkout-account-status" role="status" aria-live="polite">Guest checkout is selected by default.</p>`;
-    deliveryHeading.before(accountChoice);
+  let accountChoiceEl = null;
+  let savedAddressesHost = null;
+  let saveAddressBox = null;
+
+  const renderSavedAddressesSection = () => {
+    if (!deliveryHeading) return;
+    if (!isAuthenticated) {
+      savedAddressesHost?.remove();
+      savedAddressesHost = null;
+      saveAddressBox?.remove();
+      saveAddressBox = null;
+      return;
+    }
+
+    if (!savedAddressesHost) {
+      savedAddressesHost = document.createElement("section");
+      savedAddressesHost.id = "saved-addresses-section";
+      savedAddressesHost.className = "saved-addresses-section";
+      savedAddressesHost.setAttribute("aria-label", "Saved shipping addresses");
+      deliveryHeading.after(savedAddressesHost);
+    }
+
+    const cardsHtml = savedAddresses.length
+      ? savedAddresses.map(addr => {
+          const isSelected = !useNewAddress && selectedAddressId === addr.id;
+          const invalidReason = invalidAddressIds.get(addr.id);
+          return `<article class="saved-address-card${isSelected ? " is-selected" : ""}${invalidReason ? " is-invalid" : ""}" data-address-id="${addr.id}">
+            <div class="saved-address-card__top">
+              <label class="saved-address-card__select">
+                <input type="radio" name="saved_address_choice" value="${addr.id}"${isSelected ? " checked" : ""}>
+                <span class="saved-address-card__badges">
+                  <strong class="saved-address-label">${escapeHtml(addr.label || "Home")}</strong>
+                  ${addr.is_default ? '<span class="saved-address-default">Default</span>' : ""}
+                  ${invalidReason ? '<span class="saved-address-invalid">Needs fix</span>' : ""}
+                </span>
+              </label>
+              <div class="saved-address-card__actions">
+                ${!addr.is_default ? `<button type="button" class="button-link" data-addr-default="${addr.id}">Set Default</button>` : ""}
+                <button type="button" class="button-link" data-addr-edit="${addr.id}">Edit</button>
+                <button type="button" class="button-link button-link--danger" data-addr-delete="${addr.id}">Delete</button>
+              </div>
+            </div>
+            <p class="saved-address-card__recipient">${escapeHtml(addr.recipient_name || form.elements.full_name.value || "Customer")}${addr.recipient_phone ? ` · ${escapeHtml(addr.recipient_phone)}` : ""}</p>
+            <p class="saved-address-card__text">${escapeHtml(formatAddressSummary(addr))}</p>
+            ${invalidReason ? `<p class="saved-address-card__error">${escapeHtml(invalidReason)}</p>` : ""}
+          </article>`;
+        }).join("")
+      : `<p class="notice">No saved shipping addresses yet. Enter your delivery address below and save it to your account for faster future checkouts.</p>`;
+
+    savedAddressesHost.innerHTML = `<div class="saved-addresses-header">
+        <strong>Saved shipping addresses</strong>
+        <button type="button" class="button button-secondary button-small" id="add-new-address-btn">+ Add new address</button>
+      </div>
+      <div class="saved-addresses-list">${cardsHtml}</div>
+      ${editingAddressId ? `<p class="notice notice-warning" id="editing-address-banner">Editing saved address below. Update the fields and click <strong>Save edited address</strong>, or cancel. <button type="button" class="button-link" id="cancel-edit-address-btn">Cancel</button></p>` : ""}`;
+
+    savedAddressesHost.querySelectorAll('input[name="saved_address_choice"]').forEach(radio => {
+      radio.addEventListener("change", () => {
+        const chosen = savedAddresses.find(entry => entry.id === Number(radio.value));
+        if (chosen) selectAndValidateSavedAddress(chosen);
+      });
+    });
+
+    savedAddressesHost.querySelectorAll("[data-addr-default]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.dataset.addrDefault);
+        btn.disabled = true;
+        try {
+          await setDefaultSavedAddress(id);
+          savedAddresses = await listSavedAddresses();
+          const chosen = savedAddresses.find(entry => entry.id === id);
+          if (chosen) await selectAndValidateSavedAddress(chosen);
+          else renderSavedAddressesSection();
+        } catch (error) {
+          if (error instanceof SessionExpiredError) redirectExpiredSession();
+          else setDeliveryError(error.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    savedAddressesHost.querySelectorAll("[data-addr-edit]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.dataset.addrEdit);
+        const addr = savedAddresses.find(entry => entry.id === id);
+        if (!addr) return;
+        editingAddressId = id;
+        selectedAddressId = id;
+        useNewAddress = true;
+        form.elements.line1.value = addr.line1 || "";
+        form.elements.line2.value = addr.line2 || "";
+        form.elements.city.value = addr.city || "";
+        form.elements.state.value = addr.state || "";
+        form.elements.postal_code.value = addr.postal_code || "";
+        renderSavedAddressesSection();
+        renderSaveAddressControls(addr);
+        form.elements.line1.focus();
+      });
+    });
+
+    savedAddressesHost.querySelectorAll("[data-addr-delete]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = Number(btn.dataset.addrDelete);
+        btn.disabled = true;
+        try {
+          await deleteSavedAddress(id);
+          savedAddresses = await listSavedAddresses();
+          invalidAddressIds.delete(id);
+          if (editingAddressId === id) editingAddressId = null;
+          if (selectedAddressId === id) {
+            selectedAddressId = null;
+            const nextDefault = savedAddresses.find(a => a.is_default) || savedAddresses[0];
+            if (nextDefault) {
+              await selectAndValidateSavedAddress(nextDefault);
+              return;
+            }
+            useNewAddress = true;
+          }
+          renderSavedAddressesSection();
+          persistDraft();
+        } catch (error) {
+          if (error instanceof SessionExpiredError) redirectExpiredSession();
+          else setDeliveryError(error.message);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+
+    byId("add-new-address-btn")?.addEventListener("click", () => {
+      editingAddressId = null;
+      selectedAddressId = null;
+      useNewAddress = true;
+      form.elements.line1.value = "";
+      form.elements.line2.value = "";
+      form.elements.city.value = "";
+      form.elements.state.value = "";
+      form.elements.postal_code.value = "";
+      deliveryVerification = null;
+      deliveryStatus.textContent = "Enter your PIN code to verify delivery charges.";
+      deliveryStatus.dataset.state = "";
+      renderSavedAddressesSection();
+      renderSaveAddressControls();
+      const saveToggle = byId("checkout-save-address");
+      if (saveToggle) {
+        saveToggle.checked = true;
+        saveToggle.dispatchEvent(new Event("change"));
+      }
+      form.elements.line1.focus();
+      persistDraft();
+    });
+
+    byId("cancel-edit-address-btn")?.addEventListener("click", () => {
+      editingAddressId = null;
+      renderSavedAddressesSection();
+      renderSaveAddressControls();
+    });
+
+    renderSaveAddressControls();
+  };
+
+  const renderSaveAddressControls = (editingAddr = null) => {
+    if (!billingDetails) return;
+    if (!isAuthenticated) {
+      saveAddressBox?.remove();
+      saveAddressBox = null;
+      return;
+    }
+    if (!saveAddressBox) {
+      saveAddressBox = document.createElement("div");
+      saveAddressBox.id = "checkout-save-address-box";
+      saveAddressBox.className = "checkout-save-address-box";
+      billingDetails.before(saveAddressBox);
+    }
+    const addrToEdit = editingAddr || (editingAddressId ? savedAddresses.find(a => a.id === editingAddressId) : null);
+    const prevSaved = byId("checkout-save-address")?.checked ?? (useNewAddress || !savedAddresses.length);
+    const prevLabel = addrToEdit?.label || byId("checkout-address-label")?.value || "Home";
+    const prevDefault = addrToEdit ? Boolean(addrToEdit.is_default) : (byId("checkout-make-default-address")?.checked ?? !savedAddresses.length);
+
+    saveAddressBox.innerHTML = `<label class="terms-field save-address-check">
+        <input id="checkout-save-address" type="checkbox"${(addrToEdit || prevSaved) ? " checked" : ""}>
+        <span>${addrToEdit ? "Update this saved address in my account" : "Save this shipping address to my account"}</span>
+      </label>
+      <div class="save-address-options" id="save-address-options"${(addrToEdit || prevSaved) ? "" : " hidden"}>
+        <div class="form-grid">
+          <div class="field">
+            <label for="checkout-address-label">Address label</label>
+            <input id="checkout-address-label" maxlength="60" placeholder="e.g. Home, Office" value="${escapeHtml(prevLabel)}">
+          </div>
+          <div class="field save-address-default-wrap">
+            <label class="terms-field">
+              <input id="checkout-make-default-address" type="checkbox"${prevDefault ? " checked" : ""}>
+              <span>Designate as default shipping address</span>
+            </label>
+          </div>
+        </div>
+        <div class="save-address-actions">
+          <button type="button" id="checkout-save-address-btn" class="button button-secondary button-small">${addrToEdit ? "Save edited address" : "Save address to account"}</button>
+          <span id="checkout-address-save-status" class="form-status" role="status" aria-live="polite"></span>
+        </div>
+      </div>`;
+
+    const toggle = byId("checkout-save-address");
+    const options = byId("save-address-options");
+    const saveBtn = byId("checkout-save-address-btn");
+    const saveStatus = byId("checkout-address-save-status");
+
+    toggle?.addEventListener("change", () => {
+      if (options) options.hidden = !toggle.checked;
+      persistDraft();
+    });
+    byId("checkout-address-label")?.addEventListener("input", persistDraft);
+    byId("checkout-make-default-address")?.addEventListener("change", persistDraft);
+
+    saveBtn?.addEventListener("click", async () => {
+      const candidate = {
+        label: byId("checkout-address-label")?.value.trim() || "Home",
+        recipient_name: form.elements.full_name.value.trim(),
+        recipient_phone: form.elements.phone.value.trim(),
+        line1: form.elements.line1.value.trim(),
+        line2: form.elements.line2.value.trim(),
+        city: form.elements.city.value.trim() || "Ahmedabad",
+        state: form.elements.state.value.trim() || "Gujarat",
+        postal_code: form.elements.postal_code.value.trim(),
+        is_default: Boolean(byId("checkout-make-default-address")?.checked)
+      };
+      const localCheck = validateAddressFields(candidate);
+      if (!localCheck.valid) {
+        if (saveStatus) { saveStatus.textContent = localCheck.reason; saveStatus.dataset.state = "error"; }
+        return;
+      }
+      saveBtn.disabled = true;
+      if (saveStatus) { saveStatus.textContent = "Validating & saving address…"; saveStatus.dataset.state = ""; }
+      try {
+        const saved = editingAddressId
+          ? await updateSavedAddress(editingAddressId, localCheck.normalized)
+          : await createSavedAddress(localCheck.normalized);
+        editingAddressId = null;
+        savedAddresses = await listSavedAddresses();
+        await selectAndValidateSavedAddress(saved);
+        if (saveStatus) { saveStatus.textContent = "Address validated and saved to your account."; saveStatus.dataset.state = "success"; }
+      } catch (error) {
+        if (error instanceof SessionExpiredError) redirectExpiredSession();
+        else if (saveStatus) { saveStatus.textContent = error.message; saveStatus.dataset.state = "error"; }
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  };
+
+  const renderGuestAccountChoice = () => {
+    if (!deliveryHeading || isAuthenticated) {
+      accountChoiceEl?.remove();
+      accountChoiceEl = null;
+      return;
+    }
+    if (!accountChoiceEl) {
+      accountChoiceEl = document.createElement("section");
+      accountChoiceEl.className = "checkout-account-choice";
+      accountChoiceEl.setAttribute("aria-labelledby", "checkout-account-title");
+      accountChoiceEl.innerHTML = `<div><p class="eyebrow">Optional</p><h3 id="checkout-account-title">Choose how to continue</h3><p class="checkout-account-choice__text">Sign in with Google or your customer account to use saved addresses and track this order, or continue as a guest.</p></div><div class="checkout-account-choice__actions"><button class="button button-secondary" id="checkout-google-login" type="button">Continue with Google</button><a class="button button-secondary" id="checkout-login-link" href="customer-login.html?return=checkout.html">Sign in / Verify bill</a><button class="button button-ghost" id="checkout-guest" type="button">Continue as guest</button></div><p class="checkout-account-choice__status" id="checkout-account-status" role="status" aria-live="polite">Guest checkout is selected by default.</p>`;
+      deliveryHeading.before(accountChoiceEl);
+    }
+
     const googleButton = byId("checkout-google-login");
     const guestButton = byId("checkout-guest");
+    const loginLink = byId("checkout-login-link");
     const accountStatus = byId("checkout-account-status");
-    guestButton.addEventListener("click", () => {
+
+    loginLink?.addEventListener("click", () => persistDraft());
+
+    guestButton?.addEventListener("click", () => {
       firebaseIdToken = null;
-      accountStatus.textContent = "You can place this order without signing in.";
+      accountStatus.textContent = "Continuing as guest. You can place this order without signing in.";
       accountStatus.dataset.state = "success";
     });
-    googleButton.addEventListener("click", async () => {
+
+    googleButton?.addEventListener("click", async () => {
       if (!isFirebaseConfigured || !auth) {
         accountStatus.textContent = "Google login is not available right now. You can continue as a guest.";
         accountStatus.dataset.state = "error";
@@ -325,79 +864,45 @@ async function initCheckoutPage() {
           headers: { Authorization: `Bearer ${firebaseIdToken}` },
           body: JSON.stringify({})
         });
-        accountStatus.textContent = session.authenticated
-          ? `Signed in as ${result.user.displayName || result.user.email || "Google customer"}.`
-          : `Google verified for ${result.user.email || "this account"}. Your order will be linked after payment verification.`;
-        accountStatus.dataset.state = "success";
+        if (session?.authenticated) {
+          isAuthenticated = true;
+          wasAuthenticatedInitially = true;
+          const account = await fetchAccountSafe();
+          prefillCustomerProfile(account);
+          savedAddresses = Array.isArray(account?.saved_addresses) ? account.saved_addresses : [];
+          accountChoiceEl?.remove();
+          accountChoiceEl = null;
+          renderSavedAddressesSection();
+          const defaultAddr = savedAddresses.find(a => a.is_default) || savedAddresses[0];
+          if (defaultAddr && !form.elements.line1.value.trim()) {
+            await selectAndValidateSavedAddress(defaultAddr);
+          }
+          persistDraft();
+        }
       } catch (error) {
         firebaseIdToken = null;
-        accountStatus.textContent = error.code === "auth/popup-closed-by-user" ? "Google sign-in was cancelled. You can continue as a guest." : (error.message || "Google sign-in failed. You can continue as a guest.");
+        accountStatus.textContent = error.code === "auth/popup-closed-by-user"
+          ? "Google sign-in was cancelled. You can continue as a guest."
+          : (error.message || "Google sign-in failed. You can continue as a guest.");
         accountStatus.dataset.state = "error";
       } finally {
-        googleButton.disabled = false;
+        if (googleButton) googleButton.disabled = false;
       }
     });
-  }
-  const postalField = form.elements.postal_code;
-  const cityField = form.elements.city;
-  const stateField = form.elements.state;
-  const deliveryStatus = document.createElement("p");
-  deliveryStatus.className = "form-status";
-  deliveryStatus.id = "delivery-location-status";
-  deliveryStatus.setAttribute("role", "status");
-  deliveryStatus.setAttribute("aria-live", "polite");
-  deliveryStatus.textContent = "Enter your PIN code to verify delivery charges.";
-  postalField.closest(".field")?.append(deliveryStatus);
-  cityField.readOnly = true;
-  stateField.readOnly = true;
-  const billingDetails = document.querySelector(".billing-details");
-  const billingFields = [...form.querySelectorAll("[name^='billing_']")];
-  const currentBillingState = () => (billingDetails.open ? (form.elements.billing_state?.value || "").trim() : "");
-  const refreshSummaryWithLocation = async () => {
-    const postalCode = postalField.value.trim();
-    const validPin = /^[1-9][0-9]{5}$/.test(postalCode) ? postalCode : "";
-    const validated = await validateCart(cart, validPin, stateField.value.trim(), currentBillingState());
-    renderSummary(summary, validated, { includeItems: true });
-    return validated;
   };
+
   billingDetails.addEventListener("toggle", () => {
     billingFields.forEach(field => { field.required = billingDetails.open && field.name !== "billing_line2"; });
+    persistDraft();
     if (cart) refreshSummaryWithLocation().catch(() => {});
   });
   form.elements.billing_state?.addEventListener("change", () => {
+    persistDraft();
     if (cart && billingDetails.open) refreshSummaryWithLocation().catch(() => {});
   });
-  let cart;
-  let deliveryVerification = null;
-  let lookupTimer = null;
-  const setDeliveryError = message => {
-    deliveryVerification = null;
-    cityField.value = "";
-    stateField.value = "";
-    deliveryStatus.textContent = message;
-    deliveryStatus.dataset.state = "error";
-  };
-  const verifyDelivery = async () => {
-    const postalCode = postalField.value.trim();
-    if (!/^[1-9][0-9]{5}$/.test(postalCode)) {
-      setDeliveryError("Enter a valid 6-digit Indian PIN code.");
-      return;
-    }
-    deliveryStatus.textContent = "Verifying delivery location…";
-    deliveryStatus.dataset.state = "";
-    try {
-      const result = await backendRequest(`/delivery/lookup?postal_code=${encodeURIComponent(postalCode)}`);
-      deliveryVerification = result;
-      cityField.value = result.city || "";
-      stateField.value = result.state || "";
-      deliveryStatus.textContent = result.message || `Delivery charge: ${money(result.delivery_charge)}`;
-      deliveryStatus.dataset.state = "success";
-      const validated = await refreshSummaryWithLocation();
-      deliveryStatus.textContent = validated.delivery_message || deliveryStatus.textContent;
-    } catch (error) {
-      setDeliveryError(error.message || "We could not verify this PIN code.");
-    }
-  };
+  form.addEventListener("input", persistDraft);
+  form.addEventListener("change", persistDraft);
+
   postalField.addEventListener("input", () => {
     deliveryVerification = null;
     cityField.value = "";
@@ -408,6 +913,7 @@ async function initCheckoutPage() {
     if (/^[1-9][0-9]{5}$/.test(postalField.value.trim())) lookupTimer = setTimeout(verifyDelivery, 300);
   });
   postalField.addEventListener("blur", verifyDelivery);
+
   try {
     cart = readCart();
     const result = await validateCart(cart);
@@ -417,20 +923,75 @@ async function initCheckoutPage() {
     form.querySelector("#place-order").disabled = true;
     return;
   }
+
+  // Restore draft progress (e.g. after returning from expired-session login)
+  const draft = readCheckoutDraft();
+  const restoredAny = applyDraftToForm(form, billingDetails, billingFields, draft);
+
+  // Detect auth state cleanly: logged-in users skip "Choose how to continue" and load saved addresses
+  const sessionInfo = await resolveCheckoutSession();
+  isAuthenticated = sessionInfo.authenticated;
+  wasAuthenticatedInitially = sessionInfo.authenticated;
+  firebaseIdToken = sessionInfo.firebaseIdToken;
+
+  if (isAuthenticated && sessionInfo.account) {
+    prefillCustomerProfile(sessionInfo.account);
+    savedAddresses = Array.isArray(sessionInfo.account.saved_addresses) ? sessionInfo.account.saved_addresses : [];
+    if (draft?.selectedAddressId) {
+      selectedAddressId = draft.selectedAddressId;
+    }
+    if (draft?.useNewAddress) {
+      useNewAddress = true;
+    }
+    renderSavedAddressesSection();
+
+    if (!useNewAddress && savedAddresses.length) {
+      const targetAddr = (selectedAddressId && savedAddresses.find(a => a.id === selectedAddressId))
+        || (!form.elements.line1.value.trim() ? (savedAddresses.find(a => a.is_default) || savedAddresses[0]) : null);
+      if (targetAddr) {
+        await selectAndValidateSavedAddress(targetAddr);
+      }
+    }
+  } else {
+    renderGuestAccountChoice();
+  }
+
+  if (restoredAny && postalField.value.trim() && !deliveryVerification) {
+    await verifyDelivery();
+  }
+  if (restoredAny && new URLSearchParams(document.referrer ? new URL(document.referrer).search : "").get("reason") === "expired" && status) {
+    status.textContent = "Welcome back — your cart and checkout details have been restored.";
+    status.dataset.state = "success";
+  }
+
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (!form.reportValidity()) return;
+
+    // Detect mid-checkout session expiry for previously authenticated customer
+    if (wasAuthenticatedInitially && API_BASE_URL) {
+      const probe = await fetch(`${API_BASE_URL}/customer/session`, { credentials: "include" })
+        .then(r => r.ok ? r.json() : { authenticated: false })
+        .catch(() => null);
+      if (probe && !probe.authenticated) {
+        redirectExpiredSession("Your session expired before placing the order. Redirecting to login…");
+        return;
+      }
+    }
+
     const postalCode = postalField.value.trim();
     if (!deliveryVerification || deliveryVerification.postal_code !== postalCode) {
       setDeliveryError("Verify the delivery PIN code before placing your order.");
       postalField.focus();
       return;
     }
+
     const button = byId("place-order");
     button.disabled = true;
     status.textContent = "Rechecking price and stock before creating your order…";
+    status.dataset.state = "";
     try {
-      const validated = await refreshSummaryWithLocation();
+      await refreshSummaryWithLocation();
       const billing = billingDetails.open ? {
         line1: form.elements.billing_line1.value.trim(),
         line2: form.elements.billing_line2.value.trim(),
@@ -444,6 +1005,10 @@ async function initCheckoutPage() {
         phone: form.elements.phone.value.trim(),
         email: form.elements.email.value.trim()
       };
+      const saveAddressChecked = Boolean(isAuthenticated && byId("checkout-save-address")?.checked);
+      const makeDefaultChecked = Boolean(isAuthenticated && byId("checkout-make-default-address")?.checked);
+      const addressLabel = byId("checkout-address-label")?.value.trim() || "Home";
+
       let idempotencyKey = sessionStorage.getItem("aigCheckoutIdempotencyKey");
       if (!idempotencyKey) {
         idempotencyKey = crypto.randomUUID();
@@ -458,7 +1023,10 @@ async function initCheckoutPage() {
           billing_address: billing,
           customer_gstin: customerGstin,
           items: cart.map(({ sku, quantity, configuration }) => ({ sku, quantity, configuration: configuration || {} })),
-          terms_accepted: form.elements.terms_accepted.checked
+          terms_accepted: form.elements.terms_accepted.checked,
+          save_address: saveAddressChecked,
+          address_label: addressLabel,
+          make_default_address: makeDefaultChecked
         })
       });
       storeOrderAccess(order);

@@ -1146,6 +1146,54 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand-blue); box
 .account-empty-state p { margin: 0 0 12px; color: var(--text-secondary); }
 .account-empty-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
+/* Saved shipping address manager (checkout & account dashboard) */
+.saved-addresses-section { margin: 0 0 20px; }
+.saved-addresses-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.saved-addresses-header strong { color: var(--brand-navy); font-size: .96rem; }
+.saved-addresses-list { display: grid; gap: 10px; }
+.saved-address-card {
+  padding: 13px 15px;
+  border: 1.5px solid var(--border-color);
+  border-radius: 12px;
+  background: #fff;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
+}
+.saved-address-card.is-selected {
+  border-color: var(--brand-blue);
+  background: #f5faff;
+  box-shadow: 0 4px 14px rgba(22, 139, 210, .12);
+}
+.saved-address-card.is-invalid {
+  border-color: #e05252;
+  background: #fff7f7;
+}
+.saved-address-card__top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.saved-address-card__select { display: inline-flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; font-weight: 650; }
+.saved-address-card__select input[type="radio"] { width: auto; min-height: 0; margin: 0; }
+.saved-address-card__badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.saved-address-label { color: var(--brand-navy); font-size: .92rem; }
+.saved-address-default { padding: 2px 8px; border-radius: 999px; color: #166534; background: #dcfce7; font-size: .72rem; font-weight: 700; }
+.saved-address-invalid { padding: 2px 8px; border-radius: 999px; color: #991b1b; background: #fee2e2; font-size: .72rem; font-weight: 700; }
+.saved-address-card__actions { display: inline-flex; flex-wrap: wrap; gap: 10px; font-size: .82rem; }
+.button-link { padding: 0; border: 0; background: transparent; color: var(--brand-blue-dark); font-size: .82rem; font-weight: 650; text-decoration: underline; }
+.button-link--danger { color: #b91c1c; }
+.saved-address-card__recipient { margin: 0 0 2px; color: var(--text-primary); font-size: .88rem; font-weight: 600; }
+.saved-address-card__text { margin: 0; color: var(--text-secondary); font-size: .85rem; line-height: 1.4; }
+.saved-address-card__error { margin: 6px 0 0; color: #b91c1c; font-size: .82rem; font-weight: 600; }
+.checkout-save-address-box {
+  margin: 14px 0 18px;
+  padding: 14px;
+  border: 1px solid #cce7f7;
+  border-radius: 12px;
+  background: var(--background-secondary);
+}
+.save-address-check { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 650; }
+.save-address-options { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color); }
+.save-address-default-wrap { display: flex; align-items: end; padding-bottom: 10px; }
+.save-address-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.account-address-form { margin-top: 18px; padding: 18px; box-shadow: none; background: var(--background-secondary); }
+.account-address-form h3 { margin: 0 0 14px; }
+
 .account-stats-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

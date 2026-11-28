@@ -6,7 +6,7 @@
   <title>My Account | AIG Technology</title>
   <meta name="description" content="View your AIG Technology customer profile, online orders, store invoices, tracking updates, and service booking history.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="assets/css/site.css?v=20261127-mobile-ui-2">
+  <link rel="stylesheet" href="assets/css/site.css?v=20261128-checkout-ux">
 </head>
 <body class="customer-auth-page customer-account-page">
   <a class="skip-link" href="#main">Skip to content</a>
@@ -104,6 +104,17 @@
               <span class="account-menu-item__text">
                 <strong>Service &amp; Repair Booking</strong>
                 <small>Diagnostics, repair bookings, upgrades &amp; status</small>
+              </span>
+              <span class="account-menu-item__arrow" aria-hidden="true">›</span>
+            </button>
+
+            <button type="button" class="account-menu-item" data-account-nav="addresses">
+              <span class="account-menu-item__icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
+              </span>
+              <span class="account-menu-item__text">
+                <strong>Saved Shipping Addresses</strong>
+                <small>Manage delivery addresses &amp; default location</small>
               </span>
               <span class="account-menu-item__arrow" aria-hidden="true">›</span>
             </button>
@@ -237,6 +248,38 @@
             </ul>
           </section>
 
+          <!-- Saved Shipping Addresses Panel -->
+          <section class="panel account-detail-panel" id="addresses-panel" data-detail-section="addresses">
+            <div class="account-panel-header">
+              <div>
+                <p class="eyebrow">Address Book</p>
+                <h2>Saved Shipping Addresses</h2>
+                <p>Add, edit, delete, or designate a default shipping address for faster checkout.</p>
+              </div>
+              <button type="button" id="account-new-address-btn" class="button button-secondary button-small">+ Add Address</button>
+            </div>
+            <div id="account-address-list" class="saved-addresses-list"></div>
+            <form id="account-address-form" class="form-panel account-address-form" hidden novalidate>
+              <h3 id="account-address-form-title">Add shipping address</h3>
+              <div class="form-grid">
+                <div class="field"><label for="acc-addr-label">Label *</label><input id="acc-addr-label" name="label" maxlength="60" required value="Home" placeholder="Home, Office"></div>
+                <div class="field"><label for="acc-addr-name">Recipient name</label><input id="acc-addr-name" name="recipient_name" maxlength="120"></div>
+                <div class="field"><label for="acc-addr-phone">Recipient mobile</label><input id="acc-addr-phone" name="recipient_phone" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit number"></div>
+                <div class="field"><label for="acc-addr-pin">PIN code *</label><input id="acc-addr-pin" name="postal_code" inputmode="numeric" maxlength="6" required placeholder="6-digit PIN"></div>
+                <div class="field full"><label for="acc-addr-line1">Address line 1 *</label><input id="acc-addr-line1" name="line1" maxlength="250" required></div>
+                <div class="field full"><label for="acc-addr-line2">Address line 2</label><input id="acc-addr-line2" name="line2" maxlength="250"></div>
+                <div class="field"><label for="acc-addr-city">City *</label><input id="acc-addr-city" name="city" maxlength="100" required></div>
+                <div class="field"><label for="acc-addr-state">State *</label><input id="acc-addr-state" name="state" maxlength="100" required></div>
+              </div>
+              <div class="field"><label class="terms-field"><input id="acc-addr-default" name="is_default" type="checkbox"> Set as default shipping address</label></div>
+              <div class="account-service-actions">
+                <button type="submit" id="account-address-save-btn" class="button button-small">Save Address</button>
+                <button type="button" id="account-address-cancel-btn" class="button button-secondary button-small">Cancel</button>
+              </div>
+              <p id="account-address-status" class="form-status" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+
           <!-- Customer Support & Contact Panel -->
           <section class="panel account-detail-panel" id="support-panel" data-detail-section="support">
             <p class="eyebrow">Helpdesk</p>
@@ -292,6 +335,6 @@
     </div>
   </footer>
 
-  <script type="module" src="assets/js/customer-account.js?v=20261127-mobile-ui-2"></script>
+  <script type="module" src="assets/js/customer-account.js?v=20261128-checkout-ux"></script>
 </body>
 </html>
